@@ -7,7 +7,7 @@ datasource db {
 }
 
 // ============================================
-// USERS (admin only for Phase 1)
+// USERS
 // ============================================
 
 model User {
@@ -25,4 +25,111 @@ model User {
 enum Role {
   ADMIN
   EDITOR
+}
+
+// ============================================
+// ART
+// ============================================
+
+model Collection {
+  id          String    @id @default(cuid())
+  title       String
+  slug        String    @unique
+  description String?
+  coverImage  String?
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  artworks    Artwork[]
+
+  @@map("collections")
+}
+
+model Artwork {
+  id           String   @id @default(cuid())
+  title        String
+  slug         String   @unique
+  description  String?
+  imageUrl     String
+  dimensions   String?
+  medium       String?
+  year         Int?
+  available    Boolean  @default(false)
+  price        Int?     // In cents (e.g., 4500 = $45.00)
+  sortOrder    Int      @default(0)
+
+  collectionId String?
+  collection   Collection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+
+  // Duo pairing: this artwork "sounds like" a music release
+  soundsLikeId String?
+  soundsLike   MusicRelease? @relation("ArtworkSoundsLike", fields: [soundsLikeId], references: [id], onDelete: SetNull)
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([collectionId])
+  @@index([soundsLikeId])
+  @@map("artworks")
+}
+
+// ============================================
+// MUSIC
+// ============================================
+
+model MusicRelease {
+  id           String        @id @default(cuid())
+  title        String
+  slug         String        @unique
+  description  String?
+  coverImage   String
+  releaseDate  DateTime
+  type         ReleaseType
+  sortOrder    Int           @default(0)
+
+  // Streaming / purchase links
+  spotifyUrl     String?
+  appleMusicUrl  String?
+  bandcampUrl    String?
+  youtubeUrl     String?
+  soundcloudUrl  String?
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tracks       Track[]
+  artworks     Artwork[] @relation("ArtworkSoundsLike")
+
+  @@index([releaseDate])
+  @@map("music_releases")
+}
+
+enum ReleaseType {
+  SINGLE
+  EP
+  ALBUM
+  MIXTAPE
+  FEATURE
+  APPEARANCE
+}
+
+model Track {
+  id           String   @id @default(cuid())
+  title        String
+  trackNumber  Int
+  durationSec  Int      // Duration in seconds
+  audioUrl     String?  // Cloudinary URL for preview
+  lyrics       String?
+  credits      String?
+
+  releaseId    String
+  release      MusicRelease @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([releaseId, trackNumber])
+  @@index([releaseId])
+  @@map("tracks")
 }
