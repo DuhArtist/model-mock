@@ -133,3 +133,158 @@ model Track {
   @@index([releaseId])
   @@map("tracks")
 }
+
+// ============================================
+// COMMERCE
+// ============================================
+
+model Product {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  category    ProductCategory
+  basePrice   Int      // In cents
+  images      String[] // Array of image URLs
+  active      Boolean  @default(true)
+  sortOrder   Int      @default(0)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  variants    ProductVariant[]
+  orderItems  OrderItem[]
+
+  @@index([category])
+  @@index([active])
+  @@map("products")
+}
+
+enum ProductCategory {
+  APPAREL
+  PRINT
+  CANVAS
+  DIGITAL
+  NOVELTY
+}
+
+model ProductVariant {
+  id         String   @id @default(cuid())
+  sku        String   @unique
+  size       String?  // "S", "M", "L", "XL", or "11x17", or null for one-size
+  color      String?  // "Black", "White", "Red", or null
+  price      Int?     // Overrides Product.basePrice if set (cents)
+  inventory  Int      @default(0)
+  active     Boolean  @default(true)
+
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  orderItems OrderItem[]
+
+  @@index([productId])
+  @@index([sku])
+  @@map("product_variants")
+}
+
+model Order {
+  id              String        @id @default(cuid())
+  orderNumber     String        @unique  // Human-readable, e.g., "DUH-2024-0001"
+  email           String
+  customerName    String
+  shippingAddress Json          // { line1, line2, city, state, zip, country }
+
+  subtotalCents   Int
+  shippingCents   Int           @default(0)
+  taxCents        Int           @default(0)
+  totalCents      Int
+
+  status          OrderStatus   @default(PENDING)
+  stripeSessionId String?       @unique
+  stripePaymentId String?
+
+  notes           String?
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  items           OrderItem[]
+
+  @@index([email])
+  @@index([status])
+  @@index([createdAt])
+  @@map("orders")
+}
+
+enum OrderStatus {
+  PENDING      // Created, awaiting payment
+  PAID         // Payment received
+  FULFILLED    // Shipped / delivered
+  CANCELLED    // Cancelled before ship
+  REFUNDED     // Refunded after charge
+}
+
+model OrderItem {
+  id              String   @id @default(cuid())
+  quantity        Int
+  priceAtPurchase Int      // Snapshot of variant price (cents)
+
+  orderId         String
+  order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  variantId       String
+  variant         ProductVariant @relation(fields: [variantId], references: [id])
+
+  productId       String
+  product         Product  @relation(fields: [productId], references: [id])
+
+  createdAt       DateTime @default(now())
+
+  @@index([orderId])
+  @@index([variantId])
+  @@map("order_items")
+}
+
+// ============================================
+// NEWSLETTER
+// ============================================
+
+model NewsletterSubscriber {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  name        String?
+  confirmed   Boolean  @default(false)
+  confirmToken String? @unique
+  source      String?  // e.g., "footer", "checkout", "artwork-page"
+  unsubscribedAt DateTime?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([confirmed])
+  @@map("newsletter_subscribers")
+}
+
+// ============================================
+// CONTACT
+// ============================================
+
+model ContactMessage {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  subject   String?
+  message   String
+
+  read      Boolean  @default(false)
+  repliedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([read])
+  @@index([createdAt])
+  @@map("contact_messages")
+}
