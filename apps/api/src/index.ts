@@ -3,6 +3,7 @@ import cors from 'cors'
 import dotenv from 'dotenv'
 import { SHARED_PACKAGE_VERSION } from '@duhartist/shared'
 import { prisma } from './lib/prisma'
+import authRouter from './routes/auth'
 
 dotenv.config()
 
@@ -39,6 +40,8 @@ app.get('/api/health/db', async (_req, res) => {
     })
   }
 })
+
+app.use('/api/auth', authRouter)
 
 app.listen(PORT, () => {
   console.log(`✅ API running on http://localhost:${PORT}`)
