@@ -9,8 +9,12 @@ dotenv.config()
 
 const app = express()
 const PORT = Number(process.env.PORT ?? 3000)
+const allowedOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:5173')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean)
 
-app.use(cors({ origin: 'http://localhost:5173' }))
+app.use(cors({ origin: allowedOrigins }))
 app.use(express.json())
 
 app.get('/api/health', (_req, res) => {
