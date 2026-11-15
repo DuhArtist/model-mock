@@ -1,68 +1,70 @@
-import { Router, Request, Response } from 'express'
-import bcrypt from 'bcryptjs'
-import { prisma } from '../lib/prisma'
-import { signToken } from '../lib/auth'
-import { requireAuth, AuthenticatedRequest } from '../middleware/auth'
+import { Router, type Request, type Response } from 'express';
+import * as bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { loginSchema, loginResponseSchema, userSchema } from '@duhartist/shared';
+import { prisma } from '../lib/prisma.js';
+import { requireAuth } from '../middleware/auth.js';
+import type { AuthenticatedRequest } from '../middleware/auth.js';
 
-const router = Router()
+export const authRouter = Router();
 
-router.post('/login', async (req: Request, res: Response) => {
-  try {
-    const { email, password } = req.body as { email?: string; password?: string }
+authRouter.post('/login', async (req: Request, res: Response) => {
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: 'Invalid input',
+      issues: parsed.error.issues,
+    });
+  }
 
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required' })
-    }
+  const { email, password } = parsed.data;
 
-    const user = await prisma.user.findUnique({ where: { email } })
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (!user) {
+    return res.status(401).json({ error: 'Invalid credentials' });
+  }
 
-    if (!user) {
-      return res.status(401).json({ error: 'Invalid credentials' })
-    }
+  const ok = await bcrypt.compare(password, user.passwordHash);
+  if (!ok) {
+    return res.status(401).json({ error: 'Invalid credentials' });
+  }
 
-    const passwordValid = await bcrypt.compare(password, user.passwordHash)
+  const token = jwt.sign(
+  { userId: user.id, email: user.email, role: user.role },
+  process.env.JWT_SECRET as string,
+  { expiresIn: (process.env.JWT_EXPIRES_IN ?? '7d') as jwt.SignOptions['expiresIn'] },
+);
 
-    if (!passwordValid) {
-      return res.status(401).json({ error: 'Invalid credentials' })
-    }
-
-    const token = signToken({
-      userId: user.id,
+  // Explicit ISO strings so loginResponseSchema.parse() succeeds on the client.
+  const payload = {
+    token,
+    user: {
+      id: user.id,
       email: user.email,
+      name: user.name,
       role: user.role,
-    })
+      createdAt: user.createdAt.toISOString(),
+    },
+  };
 
-    return res.json({
-      token,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-      },
-    })
-  } catch (error) {
-    console.error('Login error:', error)
-    return res.status(500).json({ error: 'Internal server error' })
-  }
-})
+  const validated = loginResponseSchema.parse(payload);
+  return res.json(validated);
+});
 
-router.get('/me', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const user = await prisma.user.findUnique({
-      where: { id: req.user!.userId },
-      select: { id: true, email: true, name: true, role: true, createdAt: true },
-    })
+authRouter.get('/me', requireAuth, async (req: Request, res: Response) => {
+  const userId = (req as AuthenticatedRequest).user?.userId;
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
-    if (!user) {
-      return res.status(404).json({ error: 'User not found' })
-    }
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
 
-    return res.json({ user })
-  } catch (error) {
-    console.error('Me error:', error)
-    return res.status(500).json({ error: 'Internal server error' })
-  }
-})
-
-export default router
+  return res.json({
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      createdAt: user.createdAt.toISOString(),
+    },
+  });
+});
