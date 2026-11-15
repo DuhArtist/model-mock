@@ -2,8 +2,8 @@ import express from 'express'
 import cors from 'cors'
 import dotenv from 'dotenv'
 import { SHARED_PACKAGE_VERSION } from '@duhartist/shared'
-import { prisma } from './lib/prisma'
-import authRouter from './routes/auth'
+import { prisma } from './lib/prisma.js'
+import { authRouter } from './routes/auth.js'
 
 dotenv.config()
 
