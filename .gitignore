@@ -24,3 +24,19 @@ pnpm-debug.log*
 
 # Prisma
 apps/api/prisma/*.db
+
+# Build artifacts
+apps/web/tsconfig.tsbuildinfo
+apps/api/src/generated/
+
+# Local backups / secrets
+*.dump
+.env
+
+# Build artifacts
+apps/web/tsconfig.tsbuildinfo
+apps/api/src/generated/
+
+# Local backups / secrets
+*.dump
+.env
