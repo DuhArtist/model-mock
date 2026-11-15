@@ -35,6 +35,7 @@ apps/
       routes/            # One file per resource
       middleware/        # auth.ts (requireAuth, requireAdmin)
       lib/               # prisma.ts, auth.ts
+      generated/         # Prisma 7 client output (gitignored)
       index.ts
 
 packages/
@@ -55,7 +56,9 @@ Prisma Studio runs on a random port unless you pass `--port 5555`.
 - PrismaClient requires a **driver adapter**. The setup uses `@prisma/adapter-pg`.
 - Connection string is loaded from `.env` via `import 'dotenv/config'` at the top of `prisma.config.ts` and `src/lib/prisma.ts`.
 - `datasource.url` is **not** in `schema.prisma` — it lives in `prisma.config.ts` under `datasource.url`.
-- Client import is `import pkg from '@prisma/client'; const { PrismaClient } = pkg;` (default import, then destructure) — the named import `{ PrismaClient }` fails under ESM.
+- Client is generated to a custom `output` path declared in `schema.prisma`'s `generator client` block (currently `../src/generated/prisma`). Import from that path, not `@prisma/client`:
+  `import { PrismaClient } from '../generated/prisma/client.js'`
+- `apps/api/tsconfig.json` MUST use `"module": "NodeNext"` + `"moduleResolution": "NodeNext"`. This is what forces `.js` extensions on relative imports at compile time.
 - bcrypt import is `import * as bcrypt from 'bcryptjs'` — the default import does not expose `.hash`/`.compare` in ESM.
 - Runtime adapter construction parses `DATABASE_URL` manually into discrete fields (host, port, user, password, database, ssl) to avoid `pg` falling back to the system username.
 - Migrations run with `pnpm exec prisma migrate dev --name <name>` from `apps/api`.
@@ -66,8 +69,7 @@ Prisma Studio runs on a random port unless you pass `--port 5555`.
 - `@duhartist/shared` is a built ESM package. Consumers (`apps/api`, `apps/web`) load `packages/shared/dist/`, NOT `src/`. Editing a schema does not take effect until you rebuild.
 - After any edit to `packages/shared/src/**`, run `pnpm --filter @duhartist/shared build` before restarting dev servers, or run `pnpm --filter @duhartist/shared dev` (`tsc --watch`) in a separate terminal.
 - `packages/shared/tsconfig.json` MUST set `"noEmit": false`, `"declaration": true`, `"module": "ESNext"`, `"moduleResolution": "bundler"`. The base tsconfig sets `noEmit: true` for apps; shared overrides it.
-+ `packages/shared/tsconfig.json` MUST set `"noEmit": false`, `"declaration": true`, `"module": "ESNext"`, `"moduleResolution": "bundler"`. The base tsconfig sets `noEmit: true` for apps; shared overrides it.
-+ `apps/api/tsconfig.json` MUST use `"module": "NodeNext"` + `"moduleResolution": "NodeNext"` (it runs directly under Node, unlike the bundled web app). This is what forces `.js` extensions on relative imports at compile time.
+- `apps/api/tsconfig.json` MUST use `"module": "NodeNext"` + `"moduleResolution": "NodeNext"` (it runs directly under Node, unlike the bundled web app). This is what forces `.js` extensions on relative imports at compile time.
 - All relative imports inside `packages/shared/src/**` MUST include `.js` extensions in source (e.g. `from './common.js'`, `from './schemas/index.js'`). This is what Node ESM at runtime requires; `tsc` accepts it in source.
 - `packages/shared/package.json` MUST be valid JSON with `"type": "module"`, `"main": "./dist/index.js"`, `"types": "./dist/index.d.ts"`, and an `exports` map that resolves `.` to `{ types: dist/index.d.ts, import: dist/index.js }`.
 
@@ -86,7 +88,7 @@ Prisma Studio runs on a random port unless you pass `--port 5555`.
 
 ## Phase Discipline
 
-Phase 1 (Foundation) — in progress. Blocks complete and remaining:
+Phase 1 (Foundation) — **COMPLETE**. All blocks done:
 
 - ✅ Block 1: Monorepo scaffold, deploy pipeline, CONVENTIONS.md
 - ✅ Block 2: Prisma schema (11 tables), Railway DB, seed admin, JWT auth
@@ -98,11 +100,11 @@ Phase 1 (Foundation) — in progress. Blocks complete and remaining:
 - ✅ Block 3: Shared Zod schemas (all schemas + inferred types; both apps consume via `@duhartist/shared`)
 - ✅ Block 4: Admin login page (Zustand auth store, axios Bearer interceptor, RHF+Zod form, ProtectedRoute, sonner toasts)
 - ✅ Block 5: Public route skeleton (Home, Music, Art, Shop, Contact, About, NotFound) + Shell layout (Navbar/Footer/Outlet) + Contact form stub (client-side validation only; POST wired in Phase 2)
-- ⏳ Block 6: Deploy to Vercel + Railway; point duhartist.com — NEXT
+- ✅ Block 6: Deploy to Vercel + Railway; point duhartist.com
 
 Later phases (do not skip ahead):
 
-- Phase 2: Content (art CRUD, music CRUD, Cloudinary uploads, public pages, WordPress migration)
+- Phase 2: Content (art CRUD, music CRUD, Cloudinary uploads, public pages, WordPress migration) — **NEXT**
 - Phase 3: Commerce (products, cart, Stripe checkout, order management)
 - Phase 4: Design system (colors, fonts, spacing, hero with sidebar, footer overhaul)
 - Phase 5: Admin polish + template extraction
@@ -119,15 +121,41 @@ Later phases (do not skip ahead):
 - `@duhartist/shared` package imported successfully by both apps.
   - Exports: all Zod schemas (`loginSchema`, `loginResponseSchema`, `meResponseSchema`, `artworkSchema`, etc.), inferred types, `SHARED_PACKAGE_VERSION`.
   - Built output at `packages/shared/dist/` — always rebuild after editing source.
-- `apps/web` loads at http://localhost:5173. Currently has only the default Vite scaffold (no router, no Tailwind setup yet).
-- `apps/api` loads at http://localhost:3000 with:
+- `apps/web` loads at http://localhost:5173 and in production at https://duhartist.com. Includes:
+  - React Router with `<Shell>` layout for public routes and standalone layout for `/admin/*`
+  - All public pages (Home, Music, Art, Shop, Contact, About, NotFound) as stubs
+  - Admin login page with Zustand persist, axios Bearer interceptor, RHF+Zod form, sonner toasts, `ProtectedRoute`
+  - TanStack Query hooks in `src/lib/queries/`
+- `apps/api` runs at http://localhost:3000 and in production at `https://chic-vitality-production-a921401c.up.railway.app`:
   - `GET /api/health` → shared version + timestamp
   - `GET /api/health/db` → DB connectivity + userCount
   - `POST /api/auth/login` → JWT + user object (validated with `loginSchema`, response parsed by `loginResponseSchema`)
   - `GET /api/auth/me` → current user (requires Bearer token; validated by `meResponseSchema`)
-- Railway PostgreSQL provisioned with all 11 tables migrated.
-- Admin user seeded (email + bcrypt hash from `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env`).
-- `.env` in `apps/api` contains: `PORT`, `NODE_ENV`, `DATABASE_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRES_IN`.
+- Railway PostgreSQL provisioned with all 11 tables migrated; admin user seeded (email `iamduhartist@pm.me`, role `ADMIN`).
+- Vercel deploys `apps/web` from `main`; Railway deploys `apps/api` from `main`.
+- Custom domain `duhartist.com` (and `www`) served by Vercel. CORS on Railway allows the Vercel production + custom domains.
+
+## Deployment (Phase 1 outcome — do not re-derive)
+
+### Railway (API + DB)
+
+- One Railway project (`duhartist`) contains two services: `Postgres` and `duhartist-api`.
+- API service: GitHub repo `DuhArtist/duhartist`, **Root Directory empty** (monorepo root).
+- Build Command: `pnpm --filter @duhartist/shared build && pnpm --filter @duhartist/api exec prisma generate && pnpm --filter @duhartist/api build` (shared MUST build before api).
+- Start Command: `pnpm --filter @duhartist/api start`
+- Pre-deploy Command: `pnpm --filter @duhartist/api exec prisma migrate deploy`
+- Variables: `DATABASE_URL` = `${{Postgres.DATABASE_URL}}` (reference, internal); `JWT_SECRET`, `JWT_EXPIRES_IN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `CORS_ORIGINS`, `NODE_ENV=production`.
+- `CORS_ORIGINS` is comma-separated: `http://localhost:5173,https://duhartist.com,https://www.duhartist.com,https://duhartist.vercel.app`.
+
+### Vercel (Web)
+
+- Project imports the same repo. **Root Directory: `apps/web`**. Framework Preset: Vite. Output Directory: `dist`.
+- Environment Variable: `VITE_API_URL` = `https://<railway-api-domain>` — **pure domain, no trailing slash, no `/api`** (the axios baseURL appends `/api`).
+- `VITE_API_URL` MUST be declared in `turbo.json` under `globalEnv` (or the `build` task's `env`), or Turbo strips it and the build silently falls back to `http://localhost:3000`.
+- `vercel.json` with the SPA rewrite MUST live **inside the Root Directory** (`apps/web/vercel.json`), not the repo root. Content:
+  - `{ "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }`
+- Env var changes require a new deployment (Vite inlines at build time). Saving a variable without redeploying does nothing.
+- Hobby plan only allows deploys whose commit author email matches the Vercel account owner.
 
 ## Frontend patterns (established in Block 4)
 
@@ -138,6 +166,7 @@ Later phases (do not skip ahead):
   request interceptor injects `Authorization: Bearer <token>` from the auth store.
   The response interceptor calls `clearAuth()` on any 401 so a stale token never
   survives a page load.
+    - `baseURL` = `(import.meta.env.VITE_API_URL ?? 'http://localhost:3000').replace(/\/$/, '') + '/api'`. Callers use `api.post('/auth/login')`, **not** `api.post('/api/auth/login')` — the base supplies `/api`.
 - **All server data** goes through TanStack Query hooks in `apps/web/src/lib/queries/`.
   Never call `api.get`/`api.post` from a component (Rule #5). Response shapes are
   parsed with the matching Zod schema from `@duhartist/shared` inside the hook's
@@ -199,3 +228,8 @@ No history lessons. No tangents. Focus on the current block.
   Base UI button doesn't support React.Children.only cloning. If you see a duplicate
   button on Home/NotFound, use a plain `<Link>` with the button className inline
   instead. Phase 4 design pass will pick a permanent pattern.
+- Railway / Vercel build from `origin/main`, not your working tree. Every "works locally, fails deployed" in Phase 1 was an uncommitted or untracked file. Before deploying, run `git ls-tree -r origin/main --name-only <path>` to confirm the file is actually on GitHub.
+- Railway auto-deploy only triggers on a new commit; "Redeploy" reuses an old snapshot. Use "Deploy Latest Commit" when in doubt.
+- Vercel Hobby blocks deploys whose commit author email doesn't match the Vercel account owner. If "Deployment cannot be redeployed" appears, push a fresh commit with the correct `git config user.email`.
+- A 405 from the deployed site on a POST that should hit the API means `VITE_API_URL` was malformed — the request was resolved relative to the current page. Confirm it's a full `https://` URL with no trailing slash and no `/api`.
+- To seed production: temporarily point local `DATABASE_URL` at `DATABASE_PUBLIC_URL`, run `pnpm --filter @duhartist/api exec prisma db seed`, then revert. `railway run` injects the internal URL, which your machine can't reach; `railway ssh` works but the runtime container has no `pnpm`/`npx`.
