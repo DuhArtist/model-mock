@@ -1,0 +1,24 @@
+{
+  "collections": [
+    { "slug": "pin-ups", "title": "Pin-ups", "description": "My admirations of women." },
+    { "slug": "flower-girls", "title": "Flower Girls", "description": "Mystical flower fairies with unique tales." },
+    { "slug": "subtles", "title": "Subtles", "description": "Small art pieces usually focused on a particular feature such as nails, feet, hands, etc." },
+    { "slug": "collaborative", "title": "Collaboratives", "description": "Collaborative works." }
+  ],
+  "artworks": {
+    "fiesty": "pin-ups",
+    "come-to-bed": "pin-ups",
+    "silence": "pin-ups",
+    "feel-the-love": "pin-ups",
+    "pretty-girls-cry-bella": "pin-ups",
+    "morning-dew": "pin-ups",
+    "little-things": "pin-ups",
+    "first-lady": "pin-ups",
+    "hibiscus": "flower-girls",
+    "wilted": "flower-girls",
+    "rose": "flower-girls",
+    "cocoa": "subtles",
+    "bellas-shootas": "subtles",
+    "smoke-4ours": "collaborative"
+  }
+}

@@ -1,40 +1,28 @@
-import { useNavigate } from 'react-router-dom';
-import { useAuthStore } from '@/stores/auth.store';
-import { useLogout } from '@/lib/queries/auth';
-import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Link } from 'react-router-dom';
 
 export default function AdminDashboard() {
-  const user = useAuthStore((s) => s.user);
-  const logout = useLogout();
-  const navigate = useNavigate();
-
-  const handleLogout = () => {
-    logout();
-    navigate('/admin/login', { replace: true });
-  };
-
   return (
-    <div className="min-h-screen bg-background p-8">
-      <div className="max-w-2xl mx-auto space-y-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Admin dashboard</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              Signed in as <span className="text-foreground font-medium">{user?.email}</span>
-            </p>
-            <Button variant="outline" onClick={handleLogout}>
-              Sign out
-            </Button>
-          </CardContent>
-        </Card>
+    <div className="p-6">
+      <h1 className="mb-6 text-2xl font-semibold">Dashboard</h1>
+      <div className="grid grid-cols-2 gap-4">
+        <Link
+          to="/admin/artworks"
+          className="rounded-lg border p-6 hover:border-primary hover:bg-muted/50"
+        >
+          <h2 className="mb-2 text-lg font-medium">Artworks</h2>
+          <p className="text-sm text-muted-foreground">
+            Manage your art portfolio.
+          </p>
+        </Link>
+        <Link
+          to="/admin/music"
+          className="rounded-lg border p-6 hover:border-primary hover:bg-muted/50"
+        >
+          <h2 className="mb-2 text-lg font-medium">Music</h2>
+          <p className="text-sm text-muted-foreground">
+            Manage releases and tracks.
+          </p>
+        </Link>
       </div>
     </div>
   );

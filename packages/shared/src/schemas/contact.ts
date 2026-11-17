@@ -8,9 +8,14 @@ export const createContactMessageSchema = z.object({
 });
 export type CreateContactMessageInput = z.infer<typeof createContactMessageSchema>;
 
-export const contactMessageSchema = createContactMessageSchema.extend({
+export const contactMessageSchema = z.object({
   id: z.string(),
-  isRead: z.boolean(),
+  name: z.string(),
+  email: z.string().email(),
+  subject: z.string().nullable(),
+  message: z.string(),
+  read: z.boolean(),
+  repliedAt: z.string().datetime().nullable(),
   createdAt: z.string().datetime(),
 });
 export type ContactMessage = z.infer<typeof contactMessageSchema>;

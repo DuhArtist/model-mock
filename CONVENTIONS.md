@@ -64,6 +64,19 @@ Prisma Studio runs on a random port unless you pass `--port 5555`.
 - Migrations run with `pnpm exec prisma migrate dev --name <name>` from `apps/api`.
 - Seeding runs with `pnpm exec prisma db seed` (configured in `prisma.config.ts` under `migrations.seed`).
 
+## Local dev database (IMPORTANT — do not run migrations against prod)
+
+- Production DATABASE_URL points at Railway (`*.proxy.rlwy.net`). **Never** run `prisma migrate dev` while `.env` points there — it's a dev-only command with no prod guard.
+- Local dev uses Postgres.app (Intel Mac) or Homebrew Postgres at `localhost:5432`. Set `apps/api/.env`:
+  `DATABASE_URL=postgresql://<mac-username>@localhost:5432/duhartist_dev`
+- Bootstrap a fresh local DB:
+  - `createdb duhartist_dev`
+  - `pnpm exec prisma migrate deploy` (applies all existing migrations — safe, no new ones)
+  - `pnpm exec prisma db seed` (creates the admin user from `ADMIN_EMAIL`/`ADMIN_PASSWORD`)
+- `src/lib/prisma.ts` sets `ssl` conditionally: `false` for `localhost`/`127.0.0.1`, `{ rejectUnauthorized: false }` otherwise. Without this, Prisma tries TLS against a local server that doesn't support it → "server does not support SSL connections."
+- **After any `prisma migrate deploy`, run `pnpm exec prisma generate` manually.** `deploy` applies migrations but does NOT regenerate the client — Prisma 7 behavior. `migrate dev` does both, but is local-only. Symptom if skipped: `Unknown argument 'X'` at runtime even though the column exists in the DB.
+- Production migrations are applied by Railway's Pre-deploy Command (`prisma migrate deploy`); the Build Command runs `prisma generate`. Don't apply prod migrations by hand.
+
 ## Shared package specifics (IMPORTANT)
 
 - `@duhartist/shared` is a built ESM package. Consumers (`apps/api`, `apps/web`) load `packages/shared/dist/`, NOT `src/`. Editing a schema does not take effect until you rebuild.
@@ -102,9 +115,59 @@ Phase 1 (Foundation) — **COMPLETE**. All blocks done:
 - ✅ Block 5: Public route skeleton (Home, Music, Art, Shop, Contact, About, NotFound) + Shell layout (Navbar/Footer/Outlet) + Contact form stub (client-side validation only; POST wired in Phase 2)
 - ✅ Block 6: Deploy to Vercel + Railway; point duhartist.com
 
-Later phases (do not skip ahead):
+Phase 2 (Content) — **IN PROGRESS**
 
-- Phase 2: Content (art CRUD, music CRUD, Cloudinary uploads, public pages, WordPress migration) — **NEXT**
+Block 2.1: Cloudinary upload endpoint — ✅ COMPLETE
+  - `POST /api/uploads` (admin-only, multipart, image + audio, 25 MB cap)
+  - `src/lib/cloudinary.ts` + `src/routes/uploads.ts`
+  - Returns `{ url, publicId, resourceType, kind }`
+Block 2.2: Art CRUD backend — ✅ COMPLETE
+  - `GET/POST/PATCH/DELETE /api/artworks` (public reads, admin writes)
+  - Auth-dependent visibility (anonymous → `available: true` only; admin → all)
+  - Pagination (`?page&limit`), search (`?search=` on title+description)
+  - FK pre-validation on `soundsLikeId` and `collectionId`
+  - Required `.nullable().optional()` treatment on nullable create fields (see Known Issues)
+Block 2.2.5: Shared schema drift reconciliation — **NEXT**
+  - Rewrite `music.ts`, `collection.ts`, `commerce.ts`, `newsletter.ts`, `contact.ts`, `auth.ts` to match `schema.prisma` exactly
+  - Fixes: `isPublished`→`available`/`active`, `coverImageUrl`→`coverImage`, `width`/`height`→`dimensions`, cents-everywhere on prices, `Role` enum `ADMIN|EDITOR` (not `ADMIN|CUSTOMER`), nullable-as-`String` on `userSchema.name`, etc.
+  - Rebuild shared, typecheck both apps, verify login still parses with `loginResponseSchema`
+Block 2.3: Music CRUD backend — PENDING
+  - `GET/POST/PATCH/DELETE /api/music-releases` (mirror artworks pattern)
+  - Inline track creation: `POST` accepts `{ ...releaseFields, tracks: [...] }`, one Prisma nested write
+  - Separate track routes for post-creation add/remove: `POST/PATCH/DELETE /api/music-releases/:id/tracks/:trackId`
+  - `@@unique([releaseId, trackNumber])` — track number conflicts return 400, not 500
+  - FK pre-validation: `soundsLikeId` reverse-direction check on delete
+Block 2.4: Admin UI — art + music CRUD
+  - TanStack Query hooks in `apps/web/src/lib/queries/artworks.ts` + `music.ts`
+  - Admin pages: `/admin/artworks` (list + create/edit modal), `/admin/music` (list + create/edit with track sub-form)
+  - Uses plain `<input>` + `textareaClass` due to shadcn ref bug (see Known Issues)
+  - Cloudinary upload via `POST /api/uploads` before artwork/release save
+Block 2.4e: Collections admin — DEFERRED to Phase 5
+  - No `/admin/collections` UI yet; manage via Prisma Studio
+  - Artwork modal has no collection picker; `collectionId` set via migration or Prisma Studio
+  - Public `/art` page doesn't filter by collection yet
+Block 2.5: Public pages — Art + Music
+  - `/art` grid (published/available only), `/art/:slug` detail
+  - `/music` grid, `/music/:slug` detail with track list + streaming links
+  - Duo pairing UI: on artwork detail, "sounds like" section links to paired release; on release detail, "visual companion" reverse-link
+  - All data via TanStack Query hooks against `/api/artworks` and `/api/music-releases`
+Block 2.6: Contact form wiring
+  - `POST /api/contact` public endpoint (no auth), validates `createContactMessageSchema`, stores via Prisma
+  - `Contact.tsx` form switches from stub to real submission via TanStack Query mutation
+  - Success → sonner toast; error → toast with server message
+Block 2.7: WordPress migration (art + music content)
+  - One-off script: `apps/api/scripts/migrate-wordpress.ts`
+  - Reads existing WP export (JSON or SQL, depending on source), maps fields to Artwork/MusicRelease/Track
+  - Uploads images from WP to Cloudinary (or accepts existing URLs)
+  - Idempotent (upsert by `slug`), dry-run mode (`--dry-run` flag) that logs what would be created without writing
+  - Run against local dev DB first, inspect, then against prod with `DATABASE_PUBLIC_URL`
+Block 2.8: Deploy verification
+  - Push `main`, confirm Railway pre-deploy migration applies cleanly
+  - Confirm `/api/artworks` and `/api/music-releases` reachable from Vercel production
+  - Smoke test: admin login → create artwork with upload → appears on public `/art`
+  - Update CONVENTIONS.md "What exists today" with the completed endpoints
+
+Later phases (do not skip ahead):
 - Phase 3: Commerce (products, cart, Stripe checkout, order management)
 - Phase 4: Design system (colors, fonts, spacing, hero with sidebar, footer overhaul)
 - Phase 5: Admin polish + template extraction
@@ -131,9 +194,12 @@ Later phases (do not skip ahead):
   - `GET /api/health/db` → DB connectivity + userCount
   - `POST /api/auth/login` → JWT + user object (validated with `loginSchema`, response parsed by `loginResponseSchema`)
   - `GET /api/auth/me` → current user (requires Bearer token; validated by `meResponseSchema`)
+  - `GET/POST/PATCH/DELETE /api/artworks` — full CRUD, paginated list (auth-dependent visibility: anonymous → `available: true` only, admin → all with optional `?available=` filter), `?search=` on title+description, FK pre-validation on `soundsLikeId` and `collectionId`, admin-only writes
+  - `POST /api/uploads` — admin-only multipart image/audio to Cloudinary, returns `{ url, publicId, resourceType, kind }`, 25 MB cap
 - Railway PostgreSQL provisioned with all 11 tables migrated; admin user seeded (email `iamduhartist@pm.me`, role `ADMIN`).
 - Vercel deploys `apps/web` from `main`; Railway deploys `apps/api` from `main`.
 - Custom domain `duhartist.com` (and `www`) served by Vercel. CORS on Railway allows the Vercel production + custom domains.
+
 
 ## Deployment (Phase 1 outcome — do not re-derive)
 
@@ -211,7 +277,7 @@ No history lessons. No tangents. Focus on the current block.
 - If a dev server starts on port 5174, port 5173 is in use. Kill with `lsof -ti:5173 | xargs kill -9`.
 - In zsh, `!` in double quotes triggers history expansion. Use single quotes (`'ShayBae19!'`) or escape (`"ShayBae19\!"`), or run `set +H` to disable expansion for the session.
 - When pasting commands into Terminal, macOS smart quotes can corrupt the JSON. Disable in Terminal → Settings → Profiles → Keyboard → uncheck "Use smart quotes and dashes."
-- Database `DATABASE_URL` must be the **public** Railway URL (`DATABASE_PUBLIC_URL`), not the internal `${{...}}` template URL.
+- `DATABASE_URL` differs by context: **local dev** → `postgresql://<mac-username>@localhost:5432/duhartist_dev`; **prod seeding one-offs** → the Railway **public** URL (`DATABASE_PUBLIC_URL`), never the internal `${{...}}` template URL; **deployed API** → the internal template URL (set in Railway dashboard, not in local `.env`). Running `prisma migrate dev` against the prod URL is the mistake that happened in Phase 2 — see "Local dev database" section.
 - If Prisma reports `Database "generousking" does not exist`, the adapter is mis-parsing the URL. Parse it manually and pass discrete fields (`host`, `port`, `user`, `password`, `database`, `ssl`) — see `src/lib/prisma.ts`.
 - After editing `.env`, restart `pnpm dev` — the running process holds old values in memory.
 - macOS `cat` doesn't support `-A` (that's GNU). Use `cat -vet` or `sed -n '...p' | od -c` to reveal control chars when debugging `.env` problems.
@@ -233,3 +299,4 @@ No history lessons. No tangents. Focus on the current block.
 - Vercel Hobby blocks deploys whose commit author email doesn't match the Vercel account owner. If "Deployment cannot be redeployed" appears, push a fresh commit with the correct `git config user.email`.
 - A 405 from the deployed site on a POST that should hit the API means `VITE_API_URL` was malformed — the request was resolved relative to the current page. Confirm it's a full `https://` URL with no trailing slash and no `/api`.
 - To seed production: temporarily point local `DATABASE_URL` at `DATABASE_PUBLIC_URL`, run `pnpm --filter @duhartist/api exec prisma db seed`, then revert. `railway run` injects the internal URL, which your machine can't reach; `railway ssh` works but the runtime container has no `pnpm`/`npx`.
+- Zod `.nullable()` means "key must be present, value can be null". `.optional()` means "key may be omitted." For nullable Prisma columns in **create** schemas, use `.nullable().optional()` — otherwise clients must explicitly send `field: null` for every optional column. Symptom: `expected "string", received "undefined", path: ["description"]` on a create body that legitimately omits the field. Update schemas use `.partial()`, which already covers this.

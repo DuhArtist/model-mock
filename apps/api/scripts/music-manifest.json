@@ -1,0 +1,35 @@
+{
+  "release": {
+    "title": "SRT (shawty really trim)",
+    "slug": "srt-shawty-really-trim",
+    "type": "SINGLE",
+    "releaseDate": "2026-11-09T12:00:00.000Z",
+    "description": null,
+    "spotifyUrl": "https://open.spotify.com/album/3IvwbcJsHiGk24eaNESwVp",
+    "appleMusicUrl": "https://music.apple.com/us/album/srt-shawty-really-trim-single/6832737656",
+    "bandcampUrl": null,
+    "youtubeUrl": "https://music.youtube.com/playlist?list=OLAK5uy_mGqoc8-Ml4QH5rd7GM-knpBttMNRp2rAY",
+    "soundcloudUrl": null,
+    "coverImageLocalPath": "/Users/generousking/Desktop/duhartist/music./web/srt-shawty-really-trim-single/srt-cover-art.png",
+    "tracks": [
+      {
+        "title": "Brussels",
+        "trackNumber": 1,
+        "durationSec": 152,
+        "localPath": "/Users/generousking/Desktop/duhartist/music./web/srt-shawty-really-trim-single/brussels.m4a"
+      },
+      {
+        "title": "SRT (shawty really trim)",
+        "trackNumber": 2,
+        "durationSec": 133,
+        "localPath": "/Users/generousking/Desktop/duhartist/music./web/srt-shawty-really-trim-single/srt-shawty-really-trim.m4a"
+      },
+      {
+        "title": "Deep Stroke",
+        "trackNumber": 3,
+        "durationSec": 120,
+        "localPath": "/Users/generousking/Desktop/duhartist/music./web/srt-shawty-really-trim-single/deep-stroke.m4a"
+      }
+    ]
+  }
+}

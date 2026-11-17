@@ -1,11 +1,13 @@
+import 'dotenv/config'  
 import express from 'express'
 import cors from 'cors'
-import dotenv from 'dotenv'
 import { SHARED_PACKAGE_VERSION } from '@duhartist/shared'
 import { prisma } from './lib/prisma.js'
 import { authRouter } from './routes/auth.js'
-
-dotenv.config()
+import uploadsRouter from './routes/uploads.js'
+import artworksRouter from './routes/artworks.js'
+import musicRouter from './routes/music.js'
+import contactRouter from './routes/contact.js';
 
 const app = express()
 const PORT = Number(process.env.PORT ?? 3000)
@@ -46,6 +48,18 @@ app.get('/api/health/db', async (_req, res) => {
 })
 
 app.use('/api/auth', authRouter)
+app.use('/api/uploads', uploadsRouter)
+app.use('/api/artworks', artworksRouter)
+app.use('/api/music-releases', musicRouter)
+app.use('/api/contact', contactRouter);
+
+app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('Unhandled route error:', err)
+  res.status(500).json({
+    error: 'Internal server error',
+    message: err instanceof Error ? err.message : 'Unknown error',
+  })
+})
 
 app.listen(PORT, () => {
   console.log(`✅ API running on http://localhost:${PORT}`)

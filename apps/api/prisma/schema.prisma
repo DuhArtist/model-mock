@@ -53,6 +53,7 @@ model Artwork {
   slug         String   @unique
   description  String?
   imageUrl     String
+  cloudinaryPublicId String?  
   dimensions   String?
   medium       String?
   year         Int?

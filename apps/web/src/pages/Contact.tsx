@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
@@ -5,6 +6,7 @@ import {
   createContactMessageSchema,
   type CreateContactMessageInput,
 } from '@duhartist/shared';
+import { useSubmitContactMessage } from '@/lib/queries/contact';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 
@@ -14,19 +16,34 @@ const inputClass =
 const textareaClass =
   'flex min-h-[120px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 md:text-sm';
 
+function errorMessage(err: unknown, fallback: string): string {
+  if (axios.isAxiosError(err) && err.response?.data?.error) {
+    return err.response.data.error;
+  }
+  if (err instanceof Error) return err.message;
+  return fallback;
+}
+
 export default function Contact() {
+  const submit = useSubmitContactMessage();
+
   const form = useForm<CreateContactMessageInput>({
     resolver: zodResolver(createContactMessageSchema),
     defaultValues: { name: '', email: '', subject: '', message: '' },
   });
 
-  const onSubmit = (values: CreateContactMessageInput) => {
-    console.log('contact form submitted (POST wired in Phase 2):', values);
-    toast.success('Message validated — sending will be wired in Phase 2');
-    form.reset();
-  };
+  const onSubmit = form.handleSubmit(async (values) => {
+    try {
+      await submit.mutateAsync(values);
+      toast.success('Message sent — I’ll be in touch soon.');
+      form.reset();
+    } catch (err) {
+      toast.error(errorMessage(err, 'Failed to send message'));
+    }
+  });
 
-  const { errors, isSubmitting } = form.formState;
+  const { errors } = form.formState;
+  const isSubmitting = submit.isPending;
 
   return (
     <div className="max-w-2xl mx-auto px-6 py-24">
@@ -34,10 +51,15 @@ export default function Contact() {
       <p className="text-muted-foreground mb-8">
         Questions about a piece, a commission, or a release? Send a note.
       </p>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+      <form onSubmit={onSubmit} className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="name">Name</Label>
-          <input id="name" className={inputClass} {...form.register('name')} />
+          <input
+            id="name"
+            className={inputClass}
+            {...form.register('name')}
+            disabled={isSubmitting}
+          />
           {errors.name && (
             <p className="text-sm text-destructive">{errors.name.message}</p>
           )}
@@ -51,6 +73,7 @@ export default function Contact() {
             autoComplete="email"
             className={inputClass}
             {...form.register('email')}
+            disabled={isSubmitting}
           />
           {errors.email && (
             <p className="text-sm text-destructive">{errors.email.message}</p>
@@ -59,7 +82,12 @@ export default function Contact() {
 
         <div className="space-y-2">
           <Label htmlFor="subject">Subject</Label>
-          <input id="subject" className={inputClass} {...form.register('subject')} />
+          <input
+            id="subject"
+            className={inputClass}
+            {...form.register('subject')}
+            disabled={isSubmitting}
+          />
           {errors.subject && (
             <p className="text-sm text-destructive">{errors.subject.message}</p>
           )}
@@ -71,6 +99,7 @@ export default function Contact() {
             id="message"
             className={textareaClass}
             {...form.register('message')}
+            disabled={isSubmitting}
           />
           {errors.message && (
             <p className="text-sm text-destructive">{errors.message.message}</p>

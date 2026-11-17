@@ -6,7 +6,10 @@ const baseURL =
 
 export const api = axios.create({
   baseURL,
-  headers: { 'Content-Type': 'application/json' },
+  // No default Content-Type — axios infers it per request:
+  //   - plain object body → application/json
+  //   - FormData body → multipart/form-data (browser sets boundary)
+  //   - no body → no Content-Type header
 });
 
 api.interceptors.request.use((config) => {
