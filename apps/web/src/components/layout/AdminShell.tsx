@@ -9,9 +9,10 @@ type NavItem = {
 };
 
 const navItems: NavItem[] = [
+  { to: '/admin/orders', label: 'Orders' },
   { to: '/admin/artworks', label: 'Artworks' },
   { to: '/admin/music', label: 'Music' },
-  { to: '/admin/shop', label: 'Shop', disabled: true },
+  { to: '/admin/products', label: 'Shop'},
   { to: '/admin/contact', label: 'Contact', disabled: true },
 ];
 

@@ -49,7 +49,7 @@ export type OrderStatus = z.infer<typeof orderStatusSchema>;
 
 export const shippingAddressSchema = z.object({
   line1: z.string(),
-  line2: z.string().optional(),
+  line2: z.string().nullable().optional(),
   city: z.string(),
   state: z.string(),
   zip: z.string(),
@@ -86,4 +86,140 @@ export const orderSchema = z.object({
   updatedAt: z.string().datetime(),
   items: z.array(orderItemSchema).optional(),
 });
+
 export type Order = z.infer<typeof orderSchema>;
+
+// ------------------------------------------------------------
+// Product — create / update / detail / list (Phase 3 additions)
+// ------------------------------------------------------------
+
+export const productVariantCreateSchema = z.object({
+  sku: z.string().min(1),
+  size: z.string().nullable().optional(),
+  color: z.string().nullable().optional(),
+  price: z.number().int().nonnegative().nullable().optional(),
+  inventory: z.number().int().nonnegative().default(0),
+  active: z.boolean().default(true),
+});
+export type ProductVariantCreate = z.infer<typeof productVariantCreateSchema>;
+
+export const productVariantUpdateSchema = productVariantCreateSchema.partial();
+export type ProductVariantUpdate = z.infer<typeof productVariantUpdateSchema>;
+
+export const productWithVariantsSchema = productSchema.extend({
+  variants: z.array(productVariantSchema),
+});
+export type ProductWithVariants = z.infer<typeof productWithVariantsSchema>;
+
+export const productCreateSchema = z.object({
+  name: z.string().min(1),
+  slug: z
+    .string()
+    .min(1)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase kebab-case'),
+  description: z.string().nullable().optional(),
+  category: productCategorySchema,
+  basePrice: z.number().int().nonnegative(),
+  images: z.array(z.string().url()).default([]),
+  active: z.boolean().default(true),
+  sortOrder: z.number().int().default(0),
+  variants: z.array(productVariantCreateSchema).default([]),
+});
+export type ProductCreate = z.infer<typeof productCreateSchema>;
+
+// Variants are managed through their own endpoints (see CONVENTIONS: tracks pattern).
+export const productUpdateSchema = productCreateSchema
+  .omit({ variants: true })
+  .partial();
+export type ProductUpdate = z.infer<typeof productUpdateSchema>;
+
+export const productListQuerySchema = z.object({
+  category: productCategorySchema.optional(),
+  active: z.coerce.boolean().optional(),
+  search: z.string().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type ProductListQuery = z.infer<typeof productListQuerySchema>;
+
+export const productListResponseSchema = z.object({
+  products: z.array(productWithVariantsSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  limit: z.number().int(),
+});
+export type ProductListResponse = z.infer<typeof productListResponseSchema>;
+
+// ------------------------------------------------------------
+// Order — detailed item / detail view / admin list & update (Phase 3 additions)
+// ------------------------------------------------------------
+
+export const orderItemDetailedSchema = orderItemSchema.extend({
+  product: z.object({
+    id: z.string(),
+    name: z.string(),
+    slug: z.string(),
+    images: z.array(z.string().url()),
+  }),
+  variant: z.object({
+    id: z.string(),
+    sku: z.string(),
+    size: z.string().nullable(),
+    color: z.string().nullable(),
+  }),
+});
+export type OrderItemDetailed = z.infer<typeof orderItemDetailedSchema>;
+
+export const orderWithItemsSchema = orderSchema.extend({
+  items: z.array(orderItemDetailedSchema),
+});
+export type OrderWithItems = z.infer<typeof orderWithItemsSchema>;
+
+export const orderListQuerySchema = z.object({
+  status: orderStatusSchema.optional(),
+  search: z.string().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type OrderListQuery = z.infer<typeof orderListQuerySchema>;
+
+export const orderListResponseSchema = z.object({
+  orders: z.array(orderSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  limit: z.number().int(),
+});
+export type OrderListResponse = z.infer<typeof orderListResponseSchema>;
+
+export const orderUpdateSchema = z.object({
+  status: orderStatusSchema.optional(),
+  notes: z.string().nullable().optional(),
+});
+export type OrderUpdate = z.infer<typeof orderUpdateSchema>;
+
+// ------------------------------------------------------------
+// Order status transitions (Phase 3)
+// ------------------------------------------------------------
+
+/**
+ * Strict transition map. PENDING is retired — kept in the enum for historical
+ * compatibility but never a transition target and never a valid "from" state.
+ * CANCELLED and REFUNDED are terminal.
+ */
+export const ORDER_STATUS_TRANSITIONS: Record<
+  'PAID' | 'FULFILLED' | 'CANCELLED' | 'REFUNDED',
+  readonly ('PAID' | 'FULFILLED' | 'CANCELLED' | 'REFUNDED')[]
+> = {
+  PAID: ['FULFILLED', 'CANCELLED', 'REFUNDED'],
+  FULFILLED: ['REFUNDED'],
+  CANCELLED: [],
+  REFUNDED: [],
+};
+
+/** Admin-facing list of valid next statuses given a current status. */
+export function nextOrderStatuses(
+  current: 'PENDING' | 'PAID' | 'FULFILLED' | 'CANCELLED' | 'REFUNDED',
+): readonly ('PAID' | 'FULFILLED' | 'CANCELLED' | 'REFUNDED')[] {
+  if (current === 'PENDING') return [];
+  return ORDER_STATUS_TRANSITIONS[current];
+}

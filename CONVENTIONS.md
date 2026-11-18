@@ -51,6 +51,16 @@ Local paths (absolute):
 
 Prisma Studio runs on a random port unless you pass `--port 5555`.
 
+## Migration scripts (one-off, already run)
+
+- `apps/api/scripts/migrate-wordpress-artworks.ts` — fetches 14 artwork pages from WP REST API, downloads images, uploads to Cloudinary, creates Artwork records. Idempotent (skips existing slugs). `--dry-run` and `--slug=<slug>` flags.
+- `apps/api/scripts/migrate-local-music.ts` — reads `music-manifest.json`, uploads cover + AAC tracks to Cloudinary, creates MusicRelease + Tracks. Idempotent. `--dry-run` flag.
+- `apps/api/scripts/collections.json` — maps WP page slugs → collection slugs
+- `apps/api/scripts/music-manifest.json` — SRT release metadata + local file paths
+- `apps/api/scripts/README.md` — run instructions
+
+These are **historical artifacts** — don't re-run against prod unless you intend to duplicate data. The local migration scripts use Cloudinary `public_id` overrides (`${slug}`, `${slug}-cover`) so re-runs overwrite rather than duplicate, but the Prisma `create` will fail on duplicate slug (the script checks and skips).
+
 ## Prisma 7 specifics (IMPORTANT — do not use older patterns)
 
 - PrismaClient requires a **driver adapter**. The setup uses `@prisma/adapter-pg`.
@@ -101,7 +111,7 @@ Prisma Studio runs on a random port unless you pass `--port 5555`.
 
 ## Phase Discipline
 
-Phase 1 (Foundation) — **COMPLETE**. All blocks done:
+Phase 1 (Foundation) — **COMPLETE**
 
 - ✅ Block 1: Monorepo scaffold, deploy pipeline, CONVENTIONS.md
 - ✅ Block 2: Prisma schema (11 tables), Railway DB, seed admin, JWT auth
@@ -115,57 +125,23 @@ Phase 1 (Foundation) — **COMPLETE**. All blocks done:
 - ✅ Block 5: Public route skeleton (Home, Music, Art, Shop, Contact, About, NotFound) + Shell layout (Navbar/Footer/Outlet) + Contact form stub (client-side validation only; POST wired in Phase 2)
 - ✅ Block 6: Deploy to Vercel + Railway; point duhartist.com
 
-Phase 2 (Content) — **IN PROGRESS**
+Phase 2 (Content) — **COMPLETE**
 
 Block 2.1: Cloudinary upload endpoint — ✅ COMPLETE
-  - `POST /api/uploads` (admin-only, multipart, image + audio, 25 MB cap)
-  - `src/lib/cloudinary.ts` + `src/routes/uploads.ts`
-  - Returns `{ url, publicId, resourceType, kind }`
 Block 2.2: Art CRUD backend — ✅ COMPLETE
-  - `GET/POST/PATCH/DELETE /api/artworks` (public reads, admin writes)
-  - Auth-dependent visibility (anonymous → `available: true` only; admin → all)
-  - Pagination (`?page&limit`), search (`?search=` on title+description)
-  - FK pre-validation on `soundsLikeId` and `collectionId`
-  - Required `.nullable().optional()` treatment on nullable create fields (see Known Issues)
-Block 2.2.5: Shared schema drift reconciliation — **NEXT**
-  - Rewrite `music.ts`, `collection.ts`, `commerce.ts`, `newsletter.ts`, `contact.ts`, `auth.ts` to match `schema.prisma` exactly
-  - Fixes: `isPublished`→`available`/`active`, `coverImageUrl`→`coverImage`, `width`/`height`→`dimensions`, cents-everywhere on prices, `Role` enum `ADMIN|EDITOR` (not `ADMIN|CUSTOMER`), nullable-as-`String` on `userSchema.name`, etc.
-  - Rebuild shared, typecheck both apps, verify login still parses with `loginResponseSchema`
-Block 2.3: Music CRUD backend — PENDING
-  - `GET/POST/PATCH/DELETE /api/music-releases` (mirror artworks pattern)
-  - Inline track creation: `POST` accepts `{ ...releaseFields, tracks: [...] }`, one Prisma nested write
-  - Separate track routes for post-creation add/remove: `POST/PATCH/DELETE /api/music-releases/:id/tracks/:trackId`
-  - `@@unique([releaseId, trackNumber])` — track number conflicts return 400, not 500
-  - FK pre-validation: `soundsLikeId` reverse-direction check on delete
-Block 2.4: Admin UI — art + music CRUD
-  - TanStack Query hooks in `apps/web/src/lib/queries/artworks.ts` + `music.ts`
-  - Admin pages: `/admin/artworks` (list + create/edit modal), `/admin/music` (list + create/edit with track sub-form)
-  - Uses plain `<input>` + `textareaClass` due to shadcn ref bug (see Known Issues)
-  - Cloudinary upload via `POST /api/uploads` before artwork/release save
+Block 2.2.5: Shared schema drift reconciliation — ✅ COMPLETE
+Block 2.3: Music CRUD backend — ✅ COMPLETE
+Block 2.4: Admin UI — art + music CRUD — ✅ COMPLETE
 Block 2.4e: Collections admin — DEFERRED to Phase 5
-  - No `/admin/collections` UI yet; manage via Prisma Studio
-  - Artwork modal has no collection picker; `collectionId` set via migration or Prisma Studio
-  - Public `/art` page doesn't filter by collection yet
-Block 2.5: Public pages — Art + Music
-  - `/art` grid (published/available only), `/art/:slug` detail
-  - `/music` grid, `/music/:slug` detail with track list + streaming links
-  - Duo pairing UI: on artwork detail, "sounds like" section links to paired release; on release detail, "visual companion" reverse-link
-  - All data via TanStack Query hooks against `/api/artworks` and `/api/music-releases`
-Block 2.6: Contact form wiring
-  - `POST /api/contact` public endpoint (no auth), validates `createContactMessageSchema`, stores via Prisma
-  - `Contact.tsx` form switches from stub to real submission via TanStack Query mutation
-  - Success → sonner toast; error → toast with server message
-Block 2.7: WordPress migration (art + music content)
-  - One-off script: `apps/api/scripts/migrate-wordpress.ts`
-  - Reads existing WP export (JSON or SQL, depending on source), maps fields to Artwork/MusicRelease/Track
-  - Uploads images from WP to Cloudinary (or accepts existing URLs)
-  - Idempotent (upsert by `slug`), dry-run mode (`--dry-run` flag) that logs what would be created without writing
-  - Run against local dev DB first, inspect, then against prod with `DATABASE_PUBLIC_URL`
-Block 2.8: Deploy verification
-  - Push `main`, confirm Railway pre-deploy migration applies cleanly
-  - Confirm `/api/artworks` and `/api/music-releases` reachable from Vercel production
-  - Smoke test: admin login → create artwork with upload → appears on public `/art`
-  - Update CONVENTIONS.md "What exists today" with the completed endpoints
+Block 2.5: Public pages — Art + Music — ✅ COMPLETE
+Block 2.6: Contact form wiring — ✅ COMPLETE
+Block 2.7: WordPress migration — ✅ COMPLETE
+Block 2.8: Deploy verification — ✅ COMPLETE
+
+Content migrated:
+- 14 artworks across 4 collections (pin-ups, flower-girls, subtles, collaborative)
+- 1 music release (SRT) with 3 tracks + streaming links
+- All live in production at duhartist.com
 
 Later phases (do not skip ahead):
 - Phase 3: Commerce (products, cart, Stripe checkout, order management)
@@ -177,6 +153,14 @@ Later phases (do not skip ahead):
 - **Artwork → MusicRelease** ("sounds like") is the primary pairing. Optional. Field: `Artwork.soundsLikeId`.
 - **MusicRelease → Artwork** ("visual companion") is optional and currently unused. Prisma relation exists for future use.
 - Neither side requires the other. Deleting a MusicRelease sets `Artwork.soundsLikeId` to null.
+
+## Collections (Phase 2 gap)
+
+- 4 collections exist: `pin-ups`, `flower-girls`, `subtles`, `collaborative`
+- Artworks are linked via `collectionId` (set during WordPress migration)
+- **No admin UI for collections yet** — manage via Prisma Studio (`pnpm exec prisma studio --port 5555`)
+- Public `/art` page does not filter by collection yet
+- Phase 5 will add `/admin/collections` CRUD + artwork collection picker + public collection filter
 
 ## What exists today (verified working)
 
@@ -192,10 +176,16 @@ Later phases (do not skip ahead):
 - `apps/api` runs at http://localhost:3000 and in production at `https://chic-vitality-production-a921401c.up.railway.app`:
   - `GET /api/health` → shared version + timestamp
   - `GET /api/health/db` → DB connectivity + userCount
-  - `POST /api/auth/login` → JWT + user object (validated with `loginSchema`, response parsed by `loginResponseSchema`)
-  - `GET /api/auth/me` → current user (requires Bearer token; validated by `meResponseSchema`)
-  - `GET/POST/PATCH/DELETE /api/artworks` — full CRUD, paginated list (auth-dependent visibility: anonymous → `available: true` only, admin → all with optional `?available=` filter), `?search=` on title+description, FK pre-validation on `soundsLikeId` and `collectionId`, admin-only writes
-  - `POST /api/uploads` — admin-only multipart image/audio to Cloudinary, returns `{ url, publicId, resourceType, kind }`, 25 MB cap
+  - `POST /api/auth/login`, `GET /api/auth/me` — JWT auth
+  - `GET/POST/PATCH/DELETE /api/artworks` — full CRUD, pagination, search, auth-dependent visibility
+  - `GET /api/artworks/by-slug/:slug` — public detail with `soundsLike` relation
+  - `GET/POST/PATCH/DELETE /api/music-releases` — full CRUD, inline track creation on POST
+  - `GET /api/music-releases/by-slug/:slug` — public detail with tracks + linked artworks
+  - `POST/PATCH/DELETE /api/music-releases/:id/tracks/:trackId` — track management
+  - `POST /api/uploads` — admin-only multipart image/audio to Cloudinary, **100 MB cap** (bumped from 25 MB for WAV files)
+  - `POST /api/contact` — public contact form submission
+- **100 MB upload cap** applies per file. Cloudinary's free tier limit for `resource_type: 'video'` (audio) is 100 MB. Files over that must be compressed (see `afconvert` note below).
+- Production DB has the migrated content (14 artworks, 1 release). Local dev DB has the same.
 - Railway PostgreSQL provisioned with all 11 tables migrated; admin user seeded (email `iamduhartist@pm.me`, role `ADMIN`).
 - Vercel deploys `apps/web` from `main`; Railway deploys `apps/api` from `main`.
 - Custom domain `duhartist.com` (and `www`) served by Vercel. CORS on Railway allows the Vercel production + custom domains.
@@ -300,3 +290,7 @@ No history lessons. No tangents. Focus on the current block.
 - A 405 from the deployed site on a POST that should hit the API means `VITE_API_URL` was malformed — the request was resolved relative to the current page. Confirm it's a full `https://` URL with no trailing slash and no `/api`.
 - To seed production: temporarily point local `DATABASE_URL` at `DATABASE_PUBLIC_URL`, run `pnpm --filter @duhartist/api exec prisma db seed`, then revert. `railway run` injects the internal URL, which your machine can't reach; `railway ssh` works but the runtime container has no `pnpm`/`npx`.
 - Zod `.nullable()` means "key must be present, value can be null". `.optional()` means "key may be omitted." For nullable Prisma columns in **create** schemas, use `.nullable().optional()` — otherwise clients must explicitly send `field: null` for every optional column. Symptom: `expected "string", received "undefined", path: ["description"]` on a create body that legitimately omits the field. Update schemas use `.partial()`, which already covers this.
+- **Cloudinary upload timeout on large files.** Default SDK timeout is 60s. A 42 MB WAV over a slow uplink exceeds it → `http_code: 499, TimeoutError`. Fix: (1) set `timeout: 300000` (5 min) in both `cloudinary.config()` and `upload_stream()` options, (2) compress WAVs to AAC/M4A before upload: `afconvert -f m4af -d aac -b 192000 input.wav output.m4a` (reduces 30-40 MB to 3-4 MB). The migration script at `apps/api/scripts/migrate-local-music.ts` includes both fixes.
+- **macOS folder names can contain invisible non-breaking spaces (`\xa0`).** `ls` and `find` show the folder as normal, but script paths fail because the character is U+00A0, not U+0020. Debug with `python3 -c "import os; print(repr(os.listdir('/path')))"` — `repr()` exposes `\xa0`. Fix: rename the folder to use regular spaces/hyphens, or copy paths from `repr()` output.
+- **`tsx` must be run from `apps/api`.** `pnpm exec tsx` from repo root fails with "Command 'tsx' not found" because the binary is workspace-local. Either `cd apps/api` first, or use `pnpm --filter @duhartist/api exec tsx`.
+- **Migration scripts expect `cwd = apps/api`.** `migrate-wordpress-artworks.ts` and `migrate-local-music.ts` read `scripts/collections.json` and `scripts/music-manifest.json` relative to cwd. Run from `apps/api`, not repo root.

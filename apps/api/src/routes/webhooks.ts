@@ -1,0 +1,260 @@
+import { Router, raw } from 'express';
+import type { Request, Response } from 'express';
+import Stripe from 'stripe';
+import { stripe } from '../lib/stripe.js';
+import { prisma } from '../lib/prisma.js';
+import { sendOrderConfirmation } from '../lib/email/order-confirmation.js';
+import { alertOrderFailure } from '../lib/alerts.js';
+import { OrderStatus } from '../generated/prisma/client.js';
+import type { ShippingAddress, CartItem, Order } from '@duhartist/shared';
+
+const router = Router();
+
+interface Payload {
+  items: CartItem[];
+  email: string;
+  customerName: string;
+  shippingAddress: ShippingAddress;
+  notes: string | null;
+  subtotalCents: number;
+  shippingCents: number;
+  totalCents: number;
+  lineSnapshots: Array<{
+    variantId: string;
+    productId: string;
+    quantity: number;
+    unitPriceCents: number;
+    productName: string;
+    variantLabel: string;
+  }>;
+}
+
+router.post(
+  '/stripe',
+  raw({ type: 'application/json' }),
+  async (req: Request, res: Response) => {
+    const sig = req.headers['stripe-signature'];
+    const secret = process.env.STRIPE_WEBHOOK_SECRET;
+    if (!sig || !secret) {
+      res.status(400).json({ error: 'Missing signature or webhook secret' });
+      return;
+    }
+
+    let event: Stripe.Event;
+    try {
+      event = stripe.webhooks.constructEvent(req.body, sig, secret);
+    } catch (err) {
+      console.error('Webhook signature verification failed:', err);
+      res.status(400).json({ error: 'Invalid signature' });
+      return;
+    }
+
+    if (event.type !== 'checkout.session.completed') {
+      res.json({ received: true });
+      return;
+    }
+
+    const session = event.data.object as Stripe.Checkout.Session;
+
+    // ---------- Idempotency FIRST: replay / retry short-circuit ----------
+    // Must run before the pendingCheckout lookup, because that row is deleted
+    // on successful order creation. Otherwise every replay 404s and Stripe
+    // retries forever.
+    const existing = await prisma.order.findUnique({
+      where: { stripeSessionId: session.id },
+      select: { id: true, orderNumber: true },
+    });
+    if (existing) {
+      console.log(
+        `Replay for session ${session.id} — order ${existing.orderNumber} already exists`,
+      );
+      res.json({ received: true, duplicate: true, orderId: existing.id });
+      return;
+    }
+
+    const pendingId = session.metadata?.pendingCheckoutId;
+    if (!pendingId) {
+      console.error('Webhook missing pendingCheckoutId metadata', session.id);
+      res.status(400).json({ error: 'Missing pending checkout reference' });
+      return;
+    }
+
+    const pending = await prisma.pendingCheckout.findUnique({
+      where: { id: pendingId },
+      select: { payload: true },
+    });
+    if (!pending) {
+      // Genuinely lost: no order exists for this session AND no pending row.
+      // Either the pending row was deleted out-of-band, or session.id was
+      // never created by our /create-session route.
+      console.error(
+        'PendingCheckout not found and no order exists — orphaned webhook',
+        pendingId,
+        session.id,
+      );
+      res.status(404).json({ error: 'Pending checkout not found' });
+      return;
+    }
+
+    const payload = pending.payload as unknown as Payload;
+
+    // ---------- Order number via Postgres sequence ----------
+    const year = new Date().getFullYear();
+    const seqResult = await prisma.$queryRaw<Array<{ nextval: bigint }>>`
+      SELECT nextval('order_number_seq') AS nextval
+    `;
+    const seqRow = seqResult[0];
+    if (!seqRow) {
+      console.error('order_number_seq returned no rows', session.id);
+      res.status(500).json({ error: 'Order number allocation failed' });
+      return;
+    }
+    const orderNumber = `DUH-${year}-${String(seqRow.nextval).padStart(4, '0')}`;
+
+    try {
+      const order = await prisma.$transaction(async (tx) => {
+        for (const line of payload.lineSnapshots) {
+          const result = await tx.productVariant.updateMany({
+            where: {
+              id: line.variantId,
+              active: true,
+              inventory: { gte: line.quantity },
+            },
+            data: { inventory: { decrement: line.quantity } },
+          });
+          if (result.count === 0) {
+            throw new SoldOutError(line.variantId, line.quantity);
+          }
+        }
+
+        return tx.order.create({
+          data: {
+            orderNumber,
+            email: payload.email,
+            customerName: payload.customerName,
+            shippingAddress: payload.shippingAddress,
+            subtotalCents: payload.subtotalCents,
+            shippingCents: payload.shippingCents,
+            taxCents: 0,
+            totalCents: payload.totalCents,
+            status: OrderStatus.PAID,
+            stripeSessionId: session.id,
+            stripePaymentId:
+              typeof session.payment_intent === 'string'
+                ? session.payment_intent
+                : null,
+            notes: payload.notes,
+            items: {
+              create: payload.lineSnapshots.map((line) => ({
+                quantity: line.quantity,
+                priceAtPurchase: line.unitPriceCents,
+                variantId: line.variantId,
+                productId: line.productId,
+              })),
+            },
+          },
+        });
+      });
+
+      console.log(`Order ${order.orderNumber} created (${order.id})`);
+
+      // Best-effort cleanup of the now-consumed pending row.
+      await prisma.pendingCheckout.delete({ where: { id: pendingId } }).catch((err) => {
+        console.error('Failed to delete pendingCheckout after order create:', err);
+      });
+
+      void sendConfirmation(order, payload);
+
+      res.json({ received: true, orderId: order.id });
+    } catch (err) {
+      if (err instanceof SoldOutError) {
+        console.error(
+          `Oversell blocked for session ${session.id}: variant ${err.variantId} needed ${err.quantity}`,
+        );
+        await alertOrderFailure({
+          kind: 'SOLD_OUT',
+          sessionId: session.id,
+          email: payload.email,
+          orderNumber,
+          detail: `Variant ${err.variantId} could not fulfill qty ${err.quantity}. Customer paid — refund required.`,
+        });
+        res.json({ received: true, oversold: true });
+        return;
+      }
+
+      if (isPrismaUniqueViolation(err)) {
+        const dupe = await prisma.order.findUnique({
+          where: { stripeSessionId: session.id },
+          select: { id: true, orderNumber: true },
+        });
+        if (dupe) {
+          console.log(
+            `Duplicate webhook for session ${session.id} — order ${dupe.orderNumber} already exists`,
+          );
+          res.json({ received: true, duplicate: true, orderId: dupe.id });
+          return;
+        }
+      }
+
+      console.error('Order creation failed:', err);
+      await alertOrderFailure({
+        kind: 'UNKNOWN',
+        sessionId: session.id,
+        email: payload.email,
+        orderNumber,
+        detail: err instanceof Error ? err.message : String(err),
+      });
+      res.status(500).json({ error: 'Order creation failed' });
+    }
+  },
+);
+
+class SoldOutError extends Error {
+  constructor(public variantId: string, public quantity: number) {
+    super(`Sold out: variant ${variantId} needs ${quantity}`);
+  }
+}
+
+function isPrismaUniqueViolation(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    (err as { code: string }).code === 'P2002'
+  );
+}
+
+async function sendConfirmation(
+  order: { id: string; orderNumber: string },
+  payload: { email: string },
+): Promise<void> {
+  const createdOrder = await prisma.order.findUnique({
+    where: { id: order.id },
+    include: {
+      items: {
+        include: {
+          product: { select: { name: true } },
+          variant: { select: { size: true, color: true } },
+        },
+      },
+    },
+  });
+  if (!createdOrder) return;
+
+  await sendOrderConfirmation({
+    order: createdOrder as unknown as Order,
+    items: createdOrder.items.map((item) => ({
+      quantity: item.quantity,
+      priceAtPurchase: item.priceAtPurchase,
+      productName: item.product.name,
+      variantLabel:
+        [item.variant.size, item.variant.color].filter(Boolean).join(' · ') ||
+        'One size',
+    })),
+    shippingAddress: createdOrder.shippingAddress as ShippingAddress,
+  }).catch((err) => {
+    console.error('Order confirmation email threw:', err);
+  });
+}
+
+export default router;

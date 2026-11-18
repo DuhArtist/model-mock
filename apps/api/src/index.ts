@@ -1,4 +1,4 @@
-import 'dotenv/config'  
+import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
 import { SHARED_PACKAGE_VERSION } from '@duhartist/shared'
@@ -7,7 +7,11 @@ import { authRouter } from './routes/auth.js'
 import uploadsRouter from './routes/uploads.js'
 import artworksRouter from './routes/artworks.js'
 import musicRouter from './routes/music.js'
-import contactRouter from './routes/contact.js';
+import contactRouter from './routes/contact.js'
+import productsRouter from './routes/products.js'
+import webhooksRouter from './routes/webhooks.js'  
+import checkoutRouter from './routes/checkout.js'
+import ordersRouter from './routes/orders.js'  
 
 const app = express()
 const PORT = Number(process.env.PORT ?? 3000)
@@ -17,6 +21,9 @@ const allowedOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:5173')
   .filter(Boolean)
 
 app.use(cors({ origin: allowedOrigins }))
+
+app.use('/api/webhooks', webhooksRouter)
+
 app.use(express.json())
 
 app.get('/api/health', (_req, res) => {
@@ -51,7 +58,10 @@ app.use('/api/auth', authRouter)
 app.use('/api/uploads', uploadsRouter)
 app.use('/api/artworks', artworksRouter)
 app.use('/api/music-releases', musicRouter)
-app.use('/api/contact', contactRouter);
+app.use('/api/contact', contactRouter)
+app.use('/api/products', productsRouter)
+app.use('/api/checkout', checkoutRouter)
+app.use('/api/orders', ordersRouter);
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error('Unhandled route error:', err)

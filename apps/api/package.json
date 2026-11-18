@@ -21,7 +21,9 @@
     "express": "^4.21.0",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "resend": "^6.38.1",
+    "stripe": "^23.1.0"
   },
   "devDependencies": {
     "@types/bcryptjs": "^3.0.0",

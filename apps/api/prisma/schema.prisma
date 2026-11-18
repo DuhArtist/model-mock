@@ -221,6 +221,15 @@ model Order {
   @@map("orders")
 }
 
+model PendingCheckout {
+  id           String   @id @default(cuid())
+  payload      Json     // full checkout payload (items, address, lineSnapshots, totals)
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("pending_checkouts")
+}
+
 enum OrderStatus {
   PENDING      // Created, awaiting payment
   PAID         // Payment received

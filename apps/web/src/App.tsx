@@ -15,6 +15,13 @@ import { AdminMusic } from '@/pages/admin/AdminMusic';
 import { AdminShell } from '@/components/layout/AdminShell';
 import ArtDetail from '@/pages/ArtDetail';
 import MusicDetail from '@/pages/MusicDetail';
+import ShopDetail from '@/pages/ShopDetail';
+import Checkout from '@/pages/Checkout';
+import CheckoutSuccess from '@/pages/CheckoutSuccess';
+import CheckoutCancel from '@/pages/CheckoutCancel';
+import AdminOrders from '@/pages/admin/AdminOrders';
+import AdminOrderDetail from '@/pages/admin/AdminOrderDetail';
+import AdminProducts from '@/pages/admin/AdminProducts';
 
 function App() {
   return (
@@ -27,9 +34,13 @@ function App() {
         <Route path="/art" element={<Art />} />
         <Route path="/art/:slug" element={<ArtDetail />} />
         <Route path="/shop" element={<Shop />} />
+        <Route path="shop/:slug" element={<ShopDetail />} />
         <Route path="/contact" element={<Contact />} />
         <Route path="/about" element={<About />} />
         <Route path="*" element={<NotFound />} />
+        <Route path="checkout" element={<Checkout />} />
+        <Route path="checkout/success" element={<CheckoutSuccess />} />
+        <Route path="checkout/cancel" element={<CheckoutCancel />} />
       </Route>
 
       {/* Admin login — standalone, no shell */}
@@ -47,6 +58,9 @@ function App() {
         <Route index element={<AdminDashboard />} />
         <Route path="artworks" element={<AdminArtworks />} />
         <Route path="music" element={<AdminMusic />} />
+        <Route path="orders" element={<AdminOrders />} />
+        <Route path="orders/:id" element={<AdminOrderDetail />} />
+        <Route path="products" element={<AdminProducts />} />
       </Route>
     </Routes>
   );

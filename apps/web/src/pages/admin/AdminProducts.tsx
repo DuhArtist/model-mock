@@ -1,0 +1,217 @@
+import { useState } from 'react';
+import { toast } from 'sonner';
+import {
+  productCategorySchema,
+  type ProductCategory,
+  type ProductWithVariants,
+} from '@duhartist/shared';
+import { useProducts } from '@/lib/queries/products';
+import { useDeleteProduct } from '@/lib/queries/products-admin';
+import { ProductFormModal } from '@/components/admin/ProductFormModal';
+
+export default function AdminProducts() {
+  const [category, setCategory] = useState<ProductCategory | undefined>();
+  const [search, setSearch] = useState('');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<ProductWithVariants | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<ProductWithVariants | null>(null);
+
+  const { data, isLoading, error } = useProducts({
+    category,
+    search: search || undefined,
+    limit: 100,
+  });
+  const deleteMutation = useDeleteProduct();
+
+  function openCreate() {
+    setEditingProduct(null);
+    setModalOpen(true);
+  }
+
+  function openEdit(p: ProductWithVariants) {
+    setEditingProduct(p);
+    setModalOpen(true);
+  }
+
+  function closeModal() {
+    setModalOpen(false);
+    setEditingProduct(null);
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    try {
+      await deleteMutation.mutateAsync(pendingDelete.id);
+      toast.success('Product deleted');
+      setPendingDelete(null);
+    } catch (err) {
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ??
+        (err instanceof Error ? err.message : 'Delete failed');
+      toast.error(msg);
+      setPendingDelete(null);
+    }
+  }
+
+  return (
+    <div className="p-6">
+      <div className="mb-6 flex items-center justify-between">
+        <h1 className="text-2xl font-semibold">Products</h1>
+        <button
+          onClick={openCreate}
+          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+        >
+          New Product
+        </button>
+      </div>
+
+      <div className="mb-4 flex flex-wrap gap-2">
+        <button
+          onClick={() => setCategory(undefined)}
+          className={`rounded-full border px-3 py-1 text-xs ${
+            category === undefined
+              ? 'border-primary bg-primary text-primary-foreground'
+              : 'border-input hover:bg-muted'
+          }`}
+        >
+          All
+        </button>
+        {productCategorySchema.options.map((c) => (
+          <button
+            key={c}
+            onClick={() => setCategory(c)}
+            className={`rounded-full border px-3 py-1 text-xs ${
+              category === c
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'border-input hover:bg-muted'
+            }`}
+          >
+            {c.charAt(0) + c.slice(1).toLowerCase()}
+          </button>
+        ))}
+      </div>
+
+      <div className="mb-4">
+        <input
+          type="search"
+          placeholder="Search products…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full max-w-md rounded-md border border-input bg-background px-3 py-2 text-sm"
+        />
+      </div>
+
+      {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+
+      {error && (
+        <p className="text-sm text-destructive">
+          Error: {error instanceof Error ? error.message : 'Unknown error'}
+        </p>
+      )}
+
+      {data && data.products.length === 0 && (
+        <div className="rounded-lg border border-dashed p-12 text-center">
+          <p className="text-sm text-muted-foreground">No products yet.</p>
+        </div>
+      )}
+
+      {data && data.products.length > 0 && (
+        <div className="overflow-hidden rounded-lg border">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-muted">
+              <tr>
+                <th className="px-4 py-2 font-medium">Image</th>
+                <th className="px-4 py-2 font-medium">Name</th>
+                <th className="px-4 py-2 font-medium">Category</th>
+                <th className="px-4 py-2 font-medium">Price</th>
+                <th className="px-4 py-2 font-medium">Variants</th>
+                <th className="px-4 py-2 font-medium">Active</th>
+                <th className="px-4 py-2 font-medium">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.products.map((p) => (
+                <tr key={p.id} className="border-t">
+                  <td className="px-4 py-2">
+                    {p.images[0] ? (
+                      <img
+                        src={p.images[0]}
+                        alt={p.name}
+                        className="h-12 w-12 rounded object-cover"
+                      />
+                    ) : (
+                      <div className="h-12 w-12 rounded bg-muted" />
+                    )}
+                  </td>
+                  <td className="px-4 py-2 font-medium">{p.name}</td>
+                  <td className="px-4 py-2">{p.category}</td>
+                  <td className="px-4 py-2">${(p.basePrice / 100).toFixed(2)}</td>
+                  <td className="px-4 py-2">{p.variants.length}</td>
+                  <td className="px-4 py-2">
+                    <span className={p.active ? 'text-green-600' : 'text-muted-foreground'}>
+                      {p.active ? 'Yes' : 'No'}
+                    </span>
+                  </td>
+                  <td className="px-4 py-2">
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => openEdit(p)}
+                        className="rounded border px-3 py-1 text-xs hover:bg-muted"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => setPendingDelete(p)}
+                        className="rounded border border-destructive/40 px-3 py-1 text-xs text-destructive hover:bg-destructive/10"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {modalOpen && (
+        <ProductFormModal product={editingProduct} onClose={closeModal} />
+      )}
+
+      {pendingDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setPendingDelete(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-lg bg-background p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="mb-2 text-lg font-semibold">Delete product?</h2>
+            <p className="mb-6 text-sm text-muted-foreground">
+              &ldquo;{pendingDelete.name}&rdquo; and all its variants will be
+              permanently deleted. If this product has orders, the server will
+              refuse — set Active to off instead.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setPendingDelete(null)}
+                className="rounded-md border px-4 py-2 text-sm hover:bg-muted"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmDelete}
+                disabled={deleteMutation.isPending}
+                className="rounded-md bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50"
+              >
+                {deleteMutation.isPending ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -7,3 +7,4 @@ export * from './commerce.js';
 export * from './newsletter.js';
 export * from './contact.js';
 export * from './health.js';
+export * from './cart.js';

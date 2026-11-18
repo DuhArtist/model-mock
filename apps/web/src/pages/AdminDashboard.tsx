@@ -23,6 +23,20 @@ export default function AdminDashboard() {
             Manage releases and tracks.
           </p>
         </Link>
+        <Link
+          to="/admin/orders"
+          className="rounded-lg border p-6 hover:border-primary hover:bg-muted/50"
+        >
+          <h2 className="mb-2 text-lg font-medium">Orders</h2>
+          <p className="text-sm text-muted-foreground">Review and fulfill paid orders.</p>
+        </Link>
+        <Link
+          to="/admin/products"
+          className="rounded-lg border p-6 hover:border-primary hover:bg-muted/50"
+        >
+          <h2 className="mb-2 text-lg font-medium">Products</h2>
+          <p className="text-sm text-muted-foreground">Manage the shop catalog.</p>
+        </Link>
       </div>
     </div>
   );
