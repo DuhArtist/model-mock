@@ -54,6 +54,15 @@ app.get('/api/health/db', async (_req, res) => {
   }
 })
 
+app.get('/api/debug/count', async (_req, res) => {
+  try {
+    const count = await prisma.artwork.count()
+    res.json({ count })
+  } catch (e: any) {
+    res.status(500).json({ error: e.message, code: e.code })
+  }
+})
+
 app.use('/api/auth', authRouter)
 app.use('/api/uploads', uploadsRouter)
 app.use('/api/artworks', artworksRouter)
