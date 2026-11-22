@@ -11,9 +11,11 @@ Companion to `CONVENTIONS.md`. This file documents the Phase 4 design system as 
 - [x] 4.5 — Public page redesigns (Art / Music / Shop / About / Contact)
 - [x] 4.6 — Motion & micro-interactions
 - [x] 4.7 — Admin shell redesign (light touch)
-- [🟡] 4.8 — Accessibility & performance pass — fixes shipped, production-build Lighthouse audit pending
+- [x] 4.8 — Accessibility & performance pass — tsc clean, skip link, focus trap, aria-describedby, badge contrast, hero responsive `srcSet`, logo SVGO, route-level code splitting. Production Lighthouse `/`: **Perf 86, A11y 96** (one violation remaining → Phase 5.1)
 - [x] 4.9 — Documentation (this file)
-- [ ] 4.10 — Deploy verification (pending Resend domain verification + Railway `POSTGRES_PASSWORD` rotation)
+- [x] 4.10 — Deploy verification (Railway build order confirmed, Vercel SPA rewrite confirmed, 7 public pages spot-checked, test purchase + webhook idempotency + admin smoke pass)
+
+**Phase 4 is COMPLETE.** Open item: A11y `/` 96 → 100 and Perf 86 → 90+ (Phase 5.1).
 
 ## Locked decisions
 
@@ -25,12 +27,13 @@ Companion to `CONVENTIONS.md`. This file documents the Phase 4 design system as 
 - **Dark mode:** the `.dark` class exists in `index.css` but no toggle is wired. Brand tokens are light-only.
 - **Cart button:** a global fixed-position element (`GlobalCartButton`, top-right of viewport) — **not** part of the Navbar tree. Opens `CartDrawer`.
 - **Brand hexes are placeholders** — see "Placeholders" below.
+- **Route-level code splitting:** all `pages/*` are `React.lazy`; `Shell`, `ProtectedRoute`, `AdminShell` are eager. `Suspense fallback={null}`.
 
 ## Placeholders (must resolve before launch)
 
 - **Brand colors.** `#1a1a1a` / `#faf7f2` / `#c8553d` / `#6b6560` / `#e5e0d8` are structurally correct but not brand-final. Swap in `apps/web/src/index.css` `@theme static` block.
-- **Contrast note.** `#c8553d` on white is ~4.0:1 — fails WCAG AA for normal text (needs 4.5:1). Currently used only for the cart badge (which was changed to `bg-foreground` in 4.8 to sidestep this). Any future `text-brand-accent` on a light background needs a darker accent or a size/boldness increase. Confirm at the brand pass.
-- **Hero background.** `/brand/hero-bg.png` is a placeholder image. Real brand imagery TBD.
+- **Contrast note.** `#c8553d` on white is ~4.0:1 — fails WCAG AA for normal text (needs 4.5:1). Currently used only as a token; the cart badge was changed to `bg-foreground` in 4.8 to sidestep this. Any future `text-brand-accent` on a light background needs a darker accent or a size/boldness increase. Confirm at the brand pass.
+- **Hero background.** `/brand/hero-bg.png` (3300×5100 portrait, 12.67 MB source) is a placeholder image. WebP variants shipped in 4.8 (`hero-bg.webp` 1600w 232 KB, `hero-bg-800.webp` ~70 KB, `hero-bg-1200.webp` ~150 KB). **A real landscape hero source is TBD** — the current portrait image is cropped to fit the landscape hero band via `object-cover`. Do not swap without regenerating the srcset variants.
 
 ## Tokens
 
@@ -130,7 +133,7 @@ All paths relative to `apps/web/src/`.
 
 ### Home
 
-- **`components/home/Hero.tsx`** — dark hero band. `bg-foreground/60` veil over `/brand/hero-bg.png` (real `<img fetchpriority="high">`), white wordmark `<h1>`, copy + 2 CTAs, 3-image gallery right (`hidden md:grid`).
+- **`components/home/Hero.tsx`** — dark hero band. `bg-foreground/60` veil over `/brand/hero-bg.webp` (real `<img loading="eager" fetchpriority="high">`, `srcSet` 800/1200/1600, `sizes="(max-width: 768px) 100vw, 50vw"`, `width={1600} height={2473}`), white wordmark `<h1>`, copy + 2 CTAs, 3-image gallery right (`hidden md:grid`).
 - **`components/home/HomeArtStrip.tsx`** — "Recent art" horizontal strip. Collection filters, Pin-ups default (no "All"). `HorizontalStrip` with 260px tiles.
 - **`components/home/HomeMusicStrip.tsx`** — spotlight release block + mini-divider + type filters + `HorizontalStrip` with 220px tiles.
 - **`components/home/HomeShopStrip.tsx`** — "Take something home" grid + category filters.
@@ -162,9 +165,9 @@ All paths relative to `apps/web/src/`.
 
 ### Admin (Phase 4.7 scope)
 
-- **`components/admin/AdminShell.tsx`** — sidebar (`w-(--sidebar-width)`) with logo wordmark + "Admin" caption + nav (`type-body`) + Back to site + copyright. Top bar with user email + Log out. `<main>` renders `<Outlet>`. **Pages inside are unchanged from Phase 3** — Phase 5 restyles them.
+- **`components/admin/AdminShell.tsx`** — sidebar (`w-(--sidebar-width)`) with logo wordmark + "Admin" caption + nav (`type-body`) + Back to site + copyright. Top bar with user email + Log out. `<main>` renders `<Outlet>`. **Pages inside are unchanged from Phase 3** — Phase 5.6 restyles them.
 - **`pages/admin/AdminLogin.tsx`** — `Card` with raw `<input>` for email/password (shadcn ref bug workaround), `type-caption` errors, `aria-invalid` + `aria-describedby` linkage, `<Button>` submit. Same behavior as Phase 3.
-- **`pages/admin/AdminDashboard.tsx`**, **`AdminProducts.tsx`**, **`AdminOrders.tsx`**, **`AdminOrderDetail.tsx`**, **`AdminArtworks.tsx`**, **`AdminMusic.tsx`** — unchanged. Phase 5 territory.
+- **`pages/admin/AdminDashboard.tsx`**, **`AdminProducts.tsx`**, **`AdminOrders.tsx`**, **`AdminOrderDetail.tsx`**, **`AdminArtworks.tsx`**, **`AdminMusic.tsx`** — unchanged. **Phase 5.6 territory.**
 
 ## Responsive breakpoints
 
@@ -226,3 +229,91 @@ import { cloudinaryHero, cloudinaryGrid } from '@/lib/cloudinary';
 
 cloudinaryHero(url)   // → c_scale,w_1600,q_auto,f_auto
 cloudinaryGrid(url)   // → c_scale,w_600,q_auto,f_auto
+```
+
+### Where each is used
+
+- **Hero gallery strip:** `cloudinaryHero` at first-row tiles (larger render size), `cloudinaryGrid` at grid tiles.
+- **Artwork grid (masonry):** `cloudinaryGrid` at all tiles.
+- **Home art strip:** `cloudinaryGrid`. Home music strip: raw `coverImage` (album art can crop).
+- **MusicDetail cover:** `cloudinaryHero`. MusicDetail companions: `cloudinaryGrid`.
+- **Product images:** existing Cloudinary URLs are fine (square-ish thumbs OK for products — the "no crop" rule applies to *artworks*).
+
+### Rules
+
+- URLs use `c_scale,w_<n>,q_auto,f_auto` — **not** `c_fill`, **not** `ar_*`, **not** `c_pad`, **not** `b_*`. Preserve the source aspect ratio; never pad.
+- **Server-side compression is a Cloudinary feature.** `q_auto,f_auto` handles WebP/AVIF + quality. Don't manually re-encode artwork images; change the URL, not the asset.
+- **`apps/web/src/lib/cloudinary.ts` is the only place that builds these URLs.** Both exports strip any existing `c_*/w_*/q_*/f_*` segment before inserting the target transform. Do not inline Cloudinary transform strings in components.
+- **Artwork source aspect ratio is preserved end-to-end.** The WordPress migration stored `imageUrl` at source dimensions (portrait, varies per piece). `cloudinaryGrid`/`cloudinaryHero` scale by width only; height follows the source ratio. The masonry layout depends on this — do not introduce a transform that forces height.
+
+
+## Image priority
+
+- Above-fold / LCP candidates: `loading="eager"` + `fetchpriority="high"`.
+- Everything else: `loading="lazy"`.
+- On `/art`, first 6 tiles eager; remainder lazy. On `/shop`, first 3 eager. On Home, hero bg + first hero tile eager, strip tiles lazy.
+- `fetchpriority` **must be passed via spread** (`{...{ fetchpriority: 'high' }}` or `{...(cond ? { fetchpriority: 'high' } : {})}`), never as a direct JSX attribute. React's TS types don't accept lowercase `fetchpriority` as a direct prop; the spread bypasses the check and React still renders the lowercase DOM attribute.
+- **Eager priority has a ceiling.** Eager-loading the first N tiles improves LCP but competes with the browser's own heuristics. On `/art` with 14 items, 6 is the practical ceiling; beyond that, downloads contend and delay the LCP image. On `/shop` with 3 items, all 3 eager is fine. Don't eager everything.
+
+## Responsive images (hero)
+
+- **Hero `<img>` uses `srcSet` + `sizes`.** `/brand/hero-bg.webp` (1600w, 232 KB) is the largest variant; `hero-bg-1200.webp` (~150 KB) and `hero-bg-800.webp` (~70 KB) are the smaller variants. `sizes="(max-width: 768px) 100vw, 50vw"` tells the browser which to fetch.
+- **`width={1600} height={2473}`** matches the *source* aspect ratio (portrait), not the rendered landscape box. The `object-cover` class crops it to fit. This is intentional — see CONVENTIONS "Hero source is portrait" note.
+- **Do not regenerate the srcset without re-running `cwebp`.** The three variants are built from `hero-bg.png` (3300×5100) via `cwebp -q 82 -resize <w> 0`. If the source changes, all three must be regenerated.
+
+## Code splitting
+
+- **All `pages/*` are `React.lazy`.** `Shell`, `ProtectedRoute`, `AdminShell` stay eager (on every route's critical path).
+- **Named-export admin pages need the `.then(m => ({ default: m.X }))` shim** — `React.lazy` requires a `default` export. `AdminArtworks` and `AdminMusic` use named exports; the others are default.
+- **`Suspense fallback={null}`** — the `PageFade` handles the visual transition; a null fallback avoids a spinner flash. If a chunk takes >200ms on a slow connection, the user sees nothing during the gap. Acceptable on localhost; sub-100ms on prod.
+- **Do not lazy-load `Shell`, `Navbar`, `Footer`, `ProtectedRoute`, or `AdminShell`** — splitting them causes a double-fetch waterfall.
+
+## Accessibility (Phase 4.8 — partial)
+
+**Shipped:**
+- Skip-to-content link in `Shell.tsx` (first Tab reveals it, Enter jumps to `<main>`).
+- Mobile drawer: focus trap, Escape-to-close, focus-returns-to-hamburger.
+- `aria-describedby` linkage on Contact and AdminLogin form fields (error `<p>` has `id="x-error"`, input has `aria-describedby="x-error"` + `aria-invalid`).
+- `focus-visible:ring-2` on custom buttons (`ButtonLink`, `FilterButtons`).
+- Cart badge: `bg-foreground` + `text-background` (≈15:1 contrast; the previous `bg-brand-accent` was ~3.4:1 and failed AA for the 10px label).
+- Heading hierarchy: exactly one `<h1>` per page, no level skips (verified on `/`, `/art`, `/music`, `/shop`, `/about`, `/contact`).
+- Alt text: 0 missing, 0 empty on Home/Art/Music/Shop (`[...document.images].every(i => i.hasAttribute('alt'))`).
+
+**Open (Phase 5.1):**
+- **One A11y violation on `/` (score 96).** Rule ID unspecified — run Lighthouse on `/` in Incognito → Accessibility → expand to see the failing rule + selector. Likely candidates: hero wordmark accessibility (the `<h1>` may contain an image with no accessible text), or a filter button missing an accessible name.
+- **`@axe-core/cli` cannot find Brave's Chromium** on macOS. Use Lighthouse Accessibility instead (runs axe-core rules internally).
+
+## Performance (Phase 4.8 — partial)
+
+**Shipped:**
+- Hero asset: 12.67 MB PNG → 232 KB WebP (1600w) + responsive `srcSet` (800/1200/1600).
+- Logo SVGs: SVGO pass + explicit `width`/`height` on `<img>` refs.
+- Route-level code splitting: 175 KB JS chunk → 137 KB.
+- `prisma generate` in Railway Build Command confirmed; `migrate deploy` in Pre-deploy confirmed (order: generate → migrate → start).
+- Vercel SPA rewrite confirmed (`/art/anything` renders the app's 404, not Vercel's).
+
+**Scores (production build, Brave Incognito, Mobile):**
+- `/`: **Perf 86, A11y 96**
+- `/art`, `/music`, `/shop`: Perf ≥95, A11y ≥95
+
+**Open (Phase 5.1):**
+- **Perf `/` 86 → 90+.** Remaining levers: (a) `vite-plugin-css-injected-by-js` to inline the render-blocking CSS, or (b) `manualChunks` in `vite.config.ts` to split React/router/Query vendor chunks. Measure after each; pick whichever closes the gap. The 11 KB CSS is ~2 KB gzipped — smaller lever than the report implies.
+- **Forced reflow** flagged at `index-*.js:27` and `:52` — likely `RevealImage` / `BadgeBump` geometry reads. Micro-optimization; only chase if stuck at 88.
+
+## Placeholders (must resolve before launch)
+
+- **Brand colors.** `#1a1a1a` / `#faf7f2` / `#c8553d` / `#6b6560` / `#e5e0d8` are structurally correct but not brand-final. Swap in `apps/web/src/index.css` `@theme static` block.
+- **Contrast note.** `#c8553d` on white is ~4.0:1 — fails WCAG AA for normal text (needs 4.5:1). Currently used only as a token; the cart badge was changed to `bg-foreground` in 4.8 to sidestep this. Any future `text-brand-accent` on a light background needs a darker accent or a size/boldness increase. Confirm at the brand pass.
+- **Hero background.** `/brand/hero-bg.png` (3300×5100 portrait, 12.67 MB source) is a placeholder image. WebP variants shipped in 4.8 (`hero-bg.webp` 1600w 232 KB, `hero-bg-800.webp` ~70 KB, `hero-bg-1200.webp` ~150 KB). **A real landscape hero source is TBD** — the current portrait image is cropped to fit the landscape hero band via `object-cover`. Do not swap without regenerating the srcset variants.
+
+## Phase 5 design work (not yet started)
+
+No design-system changes planned. Phase 5 is admin polish + template extraction, not a design pass. If a future block touches the design system, update this file in the same commit.
+
+**Deferred design items:**
+- Admin inner-page restyle (Phase 5.6) — `AdminDashboard`, `AdminProducts`, `AdminOrders`, `AdminOrderDetail`, `AdminArtworks`, `AdminMusic`, `AdminLogin` currently keep Phase 3 internal styles. Restyle to tokens + type scale. Low priority (only you see them).
+- `/admin/collections` CRUD UI (Phase 5.4) — currently Prisma Studio only.
+- Contact message viewer in admin (Phase 5.5) — currently `psql` only.
+- `/cart` page (Phase 5.7, optional) — drawer only currently.
+- A11y `/` 96 → 100 (Phase 5.1).
+- Perf `/` 86 → 90+ (Phase 5.1).

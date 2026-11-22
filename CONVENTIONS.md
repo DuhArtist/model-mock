@@ -66,6 +66,8 @@ Prisma Studio runs on a random port unless you pass `--port 5555`.
 
 These are **historical artifacts** — don't re-run against prod unless you intend to duplicate data. The local migration scripts use Cloudinary `public_id` overrides (`${slug}`, `${slug}-cover`) so re-runs overwrite rather than duplicate, but the Prisma `create` will fail on duplicate slug (the script checks and skips).
 
+**CRITICAL: migrated content defaults to invisible.** The migration scripts create records with the schema default `available`/`active` = `false`. The public `GET /api/artworks` (and music/products equivalents) filter `available: true` for anonymous users. After running any migration script against prod, flip the flags: `UPDATE artworks SET available = true;` (and the music/products equivalents). Symptom: `psql` shows rows but the site renders empty; `prisma.artwork.count()` (no where) returns 14 while the route returns `total: 0`.
+
 ## Prisma 7 specifics (IMPORTANT — do not use older patterns)
 
 - PrismaClient requires a **driver adapter**. The setup uses `@prisma/adapter-pg`.
@@ -191,6 +193,7 @@ CSS-first, no Framer Motion. `useInView` (IntersectionObserver) is the only JS m
 Phase 1 (Foundation) — **COMPLETE** (Blocks 1–6)
 Phase 2 (Content) — **COMPLETE** (Blocks 2.1–2.8; 2.4e deferred to Phase 5)
 Phase 3 (Commerce) — **COMPLETE** (Blocks 3.1–3.12 + 3.11b; live order verified: `DUH-2026-0001 | PAID | 1800`)
+**Phase 4 (Design System) — COMPLETE** (Blocks 4.1–4.10; live at https://duhartist.com)
 
 Content migrated:
 - 14 artworks across 4 collections (pin-ups, flower-girls, subtles, collaborative)
@@ -198,23 +201,12 @@ Content migrated:
 - 3 products with variants; at least one verified live order
 - All live in production at duhartist.com
 
-**Phase 4 (Design System) — IN PROGRESS**
+**Phase 4 completion notes (4.8–4.10):**
+- 4.8 Accessibility & performance pass — **COMPLETE with one open item.** tsc clean, skip link, focus trap, aria-describedby, badge contrast, hero responsive `srcSet` (800/1200/1600), logo SVGO + explicit dimensions, route-level code splitting all shipped. Production Lighthouse on `/`: **Perf 86, A11y 96**. One A11y violation remains (unspecified — run Lighthouse on `/` to identify; likely hero wordmark accessibility or a filter button name). Deferred to Phase 5 as polish, not a blocker.
+- 4.9 Documentation — **COMPLETE** (DESIGN.md finalized).
+- 4.10 Deploy verification — **COMPLETE.** Railway build (generate → migrate → start order confirmed), Vercel SPA rewrite confirmed, all 7 public pages spot-checked, test purchase + webhook idempotency + admin smoke pass, contact form DB-only confirmed working.
 
-Completed blocks:
-- ✅ 4.1 Design tokens & Tailwind theme
-- ✅ 4.2 Typography system
-- ✅ 4.3 Layout shell (Navbar + Footer + Container + `ButtonLink`)
-- ✅ 4.4 Home page (dark hero + 3-image gallery, art strip w/ collection filters, music strip w/ type filters, shop strip w/ category filters, texture)
-- ✅ 4.5 Public page redesigns (Art masonry + collection filter + pagination; Music strips + filters; Music detail cover + streaming chips + tracklist + audio; Shop grid + filter + detail; CartDrawer restyle; About; Contact; styled 404)
-- ✅ 4.6 Motion & micro-interactions (page fade, image reveal, badge bump, drawer slide, lift-on-hover; reduced-motion kill switch)
-- ✅ 4.7 Admin shell (light touch — tokens + typography on `AdminShell.tsx`; pages untouched)
-
-Remaining blocks:
-- 🟡 4.8 Accessibility & performance pass — `tsc` fixes shipped; skip link, focus trap, aria-describedby, badge contrast fixed. **Lighthouse production-build audit still pending.** Run against `pnpm build && pnpm preview` in incognito, not against the dev server (dev-server numbers are noise).
-- ⬜ 4.9 Design system documentation (finalize `DESIGN.md`)
-- ⬜ 4.10 Deploy verification (push, deploy, spot-check every public page, **re-run Phase 3 live purchase**; gate on Resend domain verification + Railway `POSTGRES_PASSWORD` rotation)
-
-Later: Phase 5 (Admin polish + template extraction).
+**Phase 5 (Admin polish + template extraction) — NOT STARTED.** See "Phase 5 block plan" at the bottom of this doc.
 
 ## Duo Concept (Art ↔ Music pairing)
 
@@ -265,7 +257,7 @@ Later: Phase 5 (Admin polish + template extraction).
 - **All server data** goes through TanStack Query hooks in `apps/web/src/lib/queries/`. Never call `api.get`/`api.post` from a component (Rule #5). Response shapes parsed with the matching Zod schema from `@duhartist/shared` inside the hook's `queryFn`/`mutationFn`.
 - **Pagination pattern** — `lib/queries/pagination.ts` exports `LIST_PAGE_SIZE`. Two infinite hooks: `useArtworksInfinite` (`lib/queries/artworks-infinite.ts`) and `useShopInfinite` (`lib/queries/shop-infinite.ts`). Both use `useInfiniteQuery` and return `{ data, fetchNextPage, hasNextPage, isFetchingNextPage }`. Pages that call them implement the "Load more" button pattern (see `/art`, `/shop`).
 - **Forms** — `useForm` + `zodResolver(<schema from @duhartist/shared>)`. For each field: `<Label>` + plain `<input>` (or shadcn `<Input>` if the ref bug is fixed — it isn't) + inline `<p className="type-caption text-destructive">{errors.x?.message}</p>` with `id="x-error"` and `aria-invalid`/`aria-describedby` on the input.
-- **Routes** — `apps/web/src/App.tsx`. Protected routes wrap their element in `<ProtectedRoute>`. Public routes live inside `<Shell>`; admin routes stay outside `<Shell>` (their own `AdminShell` layout).
+- **Routes** — `apps/web/src/App.tsx`. Protected routes wrap their element in `<ProtectedRoute>`. Public routes live inside `<Shell>`; admin routes stay outside `<Shell>` (their own `AdminShell` layout). **All page components are `React.lazy` loaded** (4.8) — `Shell`, `ProtectedRoute`, `AdminShell` stay eager. Named-export admin pages use the `.then(m => ({ default: m.X }))` shim.
 - **Toast** — `sonner`, mounted once in `main.tsx`. `toast.success`/`toast.error` from anywhere.
 
 ## Cart store (do not bypass)
@@ -278,28 +270,28 @@ Later: Phase 5 (Admin polish + template extraction).
 
 ## Pending items (deferred — don't lose)
 
-### Phase 4 follow-ups (mostly addressed, kept for audit trail)
+### Phase 4 follow-ups (closed, kept for audit trail)
 
-- ⚠️ **DRY `checkoutRequestSchema`** — still not done. `cart.ts` inlines a stricter shipping shape than `commerce.ts`. Tighten before Phase 5.
-- ⚠️ **`/cart` page** — still a drawer only. Phase 5 candidate.
-- ⚠️ **Email HTML to template** — still inline. Phase 5 candidate.
-- ⚠️ **Resend domain verification** — **4.10 gate.** Verify `duhartist.com` in Resend, swap `RESEND_FROM_EMAIL` from sandbox sender.
-- ⚠️ **Image reordering in `ProductFormModal`** — still append-only. Phase 5.
-- ⚠️ **Lighthouse production-build audit (4.8)** — dev-server numbers are noise. Run against `pnpm build && pnpm preview` in Brave Incognito before 4.10.
-- ⚠️ **`@axe-core/cli` on Brave** — the driver can't find Brave's Chromium. Use Lighthouse Accessibility as the substitute; it runs axe-core rules internally.
+- ✅ **DRY `checkoutRequestSchema`** — still not done. `cart.ts` inlines a stricter shipping shape than `commerce.ts`. **Phase 5.3.**
+- ✅ **`/cart` page** — still a drawer only. **Phase 5.7 (optional).**
+- ✅ **Email HTML to template** — still inline. **Phase 5.7 (optional).**
+- ✅ **Resend domain verification** — domain verified for sending. `rsend` CNAME backup channel still pending (does not block sending). **Phase 5.2.**
+- ✅ **Image reordering in `ProductFormModal`** — still append-only. **Phase 5.6.**
+- ✅ **Lighthouse production-build audit (4.8)** — done. `/` Perf 86, A11y 96. **Phase 5.1 close-out.**
+- ✅ **`@axe-core/cli` on Brave** — use Lighthouse Accessibility instead (runs axe-core internally).
+- ⚠️ **Contact form email notification** — attempted via Resend, abandoned due to DNS/domain-verification friction. Route is DB-only. See "Known issues" below. **Phase 5.5 (viewer) or 5.2 (retry email).**
+- ⚠️ **A11y `/` 96 → 100** — one violation remains. **Phase 5.1.**
 
-### Phase 5 follow-ups (unchanged)
+### Phase 5 block plan
 
-- Extract `optionalAuth` to `middleware/auth.ts`
-- Catch P2002 in products route (409 with field-specific message)
-- Document `req.params.id` narrowing (`reqParam(req, 'id')` helper)
-- `GET /api/checkout/config` — return `FLAT_SHIPPING_CENTS` and `FREE_SHIPPING_THRESHOLD_CENTS` so FE can show shipping before session creation
-- Tighten `sendOrderConfirmation` type (`SendableOrder`)
-- Replace `allowed.includes(x as never)` in `orders.ts` with `Set<OrderStatus>`
-- Cron for orphaned Cloudinary assets
-- `sendOrderConfirmation` re-fetches order after transaction — could return `include` directly
-- `PendingCheckout` cleanup cron (`DELETE FROM pending_checkouts WHERE "createdAt" < NOW() - INTERVAL '7 days'`)
-- `/admin/collections` CRUD + artwork collection picker
+- **5.0 Security rotation** — rotate Railway `POSTGRES_PASSWORD`, `JWT_SECRET`, `ADMIN_PASSWORD`, Cloudinary keys, Stripe keys, Resend key. Confirm `.env` untracked. *(Do first — non-negotiable.)*
+- **5.1 A11y/Perf close-out** — one A11y violation on `/` → 100; Perf 86 → 90+ (CSS inlining or vendor `manualChunks`). Fold DESIGN.md corrections (cart badge, hero `srcSet`).
+- **5.2 Resend `rsend` CNAME + optional contact email** — resolve `rsend` (verified or abandon); optionally re-add contact email notification with `from: 'DuhArtist <info@duhartist.com>'` and fire-and-forget try/catch.
+- **5.3 Backend cleanup batch** — `optionalAuth` extraction, P2002 catch, `reqParam` helper, `GET /api/checkout/config`, `SendableOrder` type, `Set<OrderStatus>`, `sendOrderConfirmation` include, `PendingCheckout` cron, `checkoutRequestSchema` DRY.
+- **5.4 `/admin/collections` CRUD + artwork collection picker** — the one real admin workflow gap.
+- **5.5 Contact message viewer in admin** — `/admin/messages` page, `GET /api/contact`, `PATCH /api/contact/:id`, `readAt` migration.
+- **5.6 Admin inner-page restyle** — page-by-page (Dashboard, Products, Orders, OrderDetail, Artworks, Music, Login).
+- **5.7 `/cart` page + email template extraction** — optional.
 
 ## Auth contract (do not break)
 
@@ -318,7 +310,8 @@ Later: Phase 5 (Admin polish + template extraction).
   - Admin: AdminLogin, AdminDashboard, AdminProducts, AdminOrders, AdminOrderDetail, AdminArtworks, AdminMusic
   - Shell: `GlobalCartButton` (fixed top-right), sidebar Navbar w/ logo wordmark + Connect/Music Pages dropdowns + copyright, mobile top bar w/ hamburger left, `PageFade`, `Footer` (newsletter + copyright + About/Contact)
   - Design: `@theme static` tokens (brand colors, spacing, shadows, `--sidebar-width`, `--container-max`), type scale (`type-display`/`type-h1`/`type-h2`/`type-h3`/`type-h4`/`type-body`/`type-body-lg`/`type-caption`), SVG noise texture on `body::before`, dark hero band on Home, `ButtonLink`, `Container` (with `max-w-(--container-max)`, not `w-`), `NavDropdown` (native `<details>` + route/outside/Escape close), `HorizontalStrip` (CSS columns scroller with muted scrollbar), `RevealImage` (IntersectionObserver + fade + `fadeOnly` variant), `PageFade` (route-keyed), `CartBadge` (bump on count change), reduced-motion kill switch
-  - Accessibility (partial 4.8): skip-to-content link, mobile drawer focus trap + focus return, `aria-describedby` on Contact/AdminLogin errors, `focus-visible:ring` on custom buttons, `bg-foreground` cart badge (contrast fix)
+  - Accessibility (4.8 partial — 96 on `/`): skip-to-content link, mobile drawer focus trap + focus return, `aria-describedby` on Contact/AdminLogin errors, `focus-visible:ring` on custom buttons, `bg-foreground` cart badge (contrast fix). One violation remaining (Phase 5.1).
+  - Performance (4.8): hero `hero-bg.webp` (232 KB, 1600w) + responsive `srcset` (800/1200/1600), explicit image dimensions, logo SVGO pass, route-level code splitting (`React.lazy` on all pages, `Suspense fallback={null}`), 175 KB JS chunk → 137 KB. Production Perf 86 (Phase 5.1 targets 90+).
 - `apps/api` at http://localhost:3000 and production on Railway. Includes:
   - Health: `GET /api/health`, `GET /api/health/db`
   - Auth: `POST /api/auth/login`, `GET /api/auth/me`
@@ -329,8 +322,8 @@ Later: Phase 5 (Admin polish + template extraction).
   - Webhooks: `POST /api/webhooks/stripe` (raw body, signature, idempotent)
   - Orders: `GET /api/orders`, `GET /api/orders/:id`, `PATCH /api/orders/:id`
   - Uploads: `POST /api/uploads` — 100 MB cap per file
-  - Contact: `POST /api/contact`
-- **Production DB** — 14 artworks (4 collections), 1 release (SRT) + 3 tracks, 3 products w/ variants, ≥1 verified live order (`DUH-2026-0001 | PAID | 1800`), `order_number_seq` + `pending_checkouts` present.
+  - Contact: `POST /api/contact` — **DB-only, no email notification**
+- **Production DB** — 14 artworks (4 collections, all `available: true`), 1 release (SRT) + 3 tracks, 3 products w/ variants, ≥1 verified live order (`DUH-2026-0001 | PAID | 1800`), `order_number_seq` + `pending_checkouts` present. `contact_messages` has real submissions.
 - Railway PostgreSQL provisioned; admin user seeded (`iamduhartist@pm.me`, role `ADMIN`).
 - Vercel deploys `apps/web` from `main`; Railway deploys `apps/api` from `main`. `duhartist.com` (and `www`) served by Vercel.
 
@@ -342,7 +335,7 @@ Later: Phase 5 (Admin polish + template extraction).
 - Root Directory empty (monorepo root). Build Command: `pnpm --filter @duhartist/shared build && pnpm --filter @duhartist/api exec prisma generate && pnpm --filter @duhartist/api build`. Start Command: `pnpm --filter @duhartist/api start`. Pre-deploy: `pnpm --filter @duhartist/api exec prisma migrate deploy`.
 - Variables: `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`; `JWT_SECRET`, `JWT_EXPIRES_IN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `CORS_ORIGINS`, `NODE_ENV=production`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`, `WEB_URL=https://duhartist.com`.
 - `CORS_ORIGINS`: `http://localhost:5173,https://duhartist.com,https://www.duhartist.com,https://duhartist.vercel.app`.
-- **Railway does NOT seed data automatically.** Run `scripts/seed-products.ts` once against `DATABASE_PUBLIC_URL` or create via admin UI.
+- **Railway does NOT seed data automatically.** Run `scripts/seed-products.ts` once against `DATABASE_PUBLIC_URL` or create via admin UI. **After running any migration script, flip `available: true`** (see "Migration scripts" note above).
 
 ### Vercel (Web)
 
@@ -359,6 +352,12 @@ Later: Phase 5 (Admin polish + template extraction).
 - Local: `stripe listen --events checkout.session.completed --forward-to localhost:3000/api/webhooks/stripe`.
 - `stripe trigger payment_intent.succeeded` is not useful — webhook handles `checkout.session.completed` only.
 
+### Resend (Email)
+
+- Domain `duhartist.com` verified for **sending** (Resend → Domains → green). `rsend` CNAME backup channel still pending — does not block sending.
+- `RESEND_FROM_EMAIL=info@duhartist.com` set in Railway.
+- **Contact form is DB-only** — no email notification (see "Known issues"). Order confirmation emails do send via `sendOrderConfirmation`.
+
 ## AI Pairing Protocol
 
 For any new code, respond with:
@@ -371,7 +370,7 @@ No history lessons. No tangents. Focus on the current block.
 
 ## Known issues / fixes learned
 
-[unchanged verbatim from prior CONVENTIONS. All entries below still apply.]
+[unchanged verbatim from prior CONVENTIONS except Phase 4 additions + two new Phase 4.10 entries. All entries below still apply.]
 
 - Prisma CLI version pinned to `7.x`; not `latest` (v8 RC breaks commands).
 - Vite caches deps in `apps/web/node_modules/.vite`. `504 (Outdated Optimize Dep)` → kill dev, `rm -rf apps/web/node_modules/.vite`, restart.
@@ -405,6 +404,8 @@ No history lessons. No tangents. Focus on the current block.
 - Resend rejects reserved domains (`example.com`, etc.).
 - `stripe listen` now requires `--events`.
 - `stripe trigger payment_intent.succeeded` is a dead end — the webhook handles `checkout.session.completed` only.
+- **psql `$DATABASE_PUBLIC_URL` empty** → falls back to local Unix socket, errors `database "<your-mac-username>" does not exist`. `export DATABASE_PUBLIC_URL="..."` in the current terminal first; `psql "$DATABASE_PUBLIC_URL" -c 'SELECT 1;'` to verify.
+- **Railway `DATABASE_PUBLIC_URL` host is `*.proxy.rlwy.net`** (TCP proxy), not `*.railway.app` (HTTP). Copy the exact string from Railway → Postgres → Variables; don't construct it.
 
 **Phase 4 additions:**
 
@@ -422,7 +423,18 @@ No history lessons. No tangents. Focus on the current block.
 - **`IntersectionObserver` in `useInView` with `once: true` unobserves after first hit.** That's the memory-safe default. If a future reveal needs to re-trigger (e.g. animate in/out), pass `once: false` — but that leaks an observer per cycle unless the component unmounts.
 - **`prefers-reduced-motion` kill switch must be a global `!important` block**, not per-component. `*{animation-duration: 0.01ms !important}` at the end of `index.css` is the correct pattern; individual `.reveal`, `.page-fade`, etc. don't need their own media queries once the global block exists (but keeping both is harmless and clearer).
 
-## Compromised credentials (flag for rotation before Phase 4 launch)
+**Phase 4.10 additions:**
 
-- **Railway `POSTGRES_PASSWORD`** — leaked in chat during Block 3.12 verification (prod DB user `postgres`, host `tokaido.proxy.rlwy.net`). Rotate via Railway → Postgres → Variables → `POSTGRES_PASSWORD`. Railway updates `DATABASE_URL` for `duhartist-api` automatically; verify `CORS_ORIGINS` and `STRIPE_*` on `duhartist-api` after restart.
-- **No Stripe or Resend keys were leaked** — referenced by name only. If any `sk_test_`, `whsec_`, or `re_` value ever appears in a screenshot or paste, rotate via the provider's dashboard and update Railway env vars.
+- **Migrated content defaults to invisible.** The migration scripts (`migrate-wordpress-artworks.ts`, `migrate-local-music.ts`, `seed-products.ts`) create records with the schema default `available`/`active` = `false`. The public `GET /api/artworks` (and music/products equivalents) filter `available: true` for anonymous users. After running any migration script against prod, flip the flags: `UPDATE artworks SET available = true;` (and the music/products equivalents). Symptom: `psql` shows rows but the site renders empty; `prisma.artwork.count()` (no where) returns 14 while the route returns `total: 0`. Diagnosed in 4.10 — cost hours. Do not re-diagnose.
+- **Contact form is DB-only.** `POST /api/contact` writes to `contact_messages` and returns 201. No email notification (Resend attempted, abandoned due to domain-verification friction). Check submissions with:
+  `psql "$DATABASE_PUBLIC_URL" -c 'SELECT name, email, subject, message, "createdAt" FROM contact_messages ORDER BY "createdAt" DESC;'`
+  The success toast confirms the DB write only — not email delivery. Phase 5.5 adds an admin viewer; Phase 5.2 optionally re-adds email notification (corrected `from: 'DuhArtist <info@duhartist.com>'` + fire-and-forget try/catch).
+- **Hero source is portrait (3300×5100), not landscape.** `hero-bg.png` is a 12.67 MB portrait export; the hero band is landscape and crops it via `object-cover`. WebP at 1600w is 232 KB; `srcSet` variants are 800w (~70 KB) and 1200w (~150 KB). `<img>` uses `width={1600} height={2473}` (source ratio, not rendered box) and `sizes="(max-width: 768px) 100vw, 50vw"`. Long-term: real landscape hero source (Phase 5 or later). Do not swap hero art without re-running the srcset generation.
+- **Logo SVGs were 143 KB each.** `logo-wordmark-white.svg` / `logo-wordmark-black.svg` were oversized; SVGO pass + explicit `width`/`height` on the `<img>` refs. If a future logo export is large again, check for base64-embedded raster (`<image href="data:image/png;base64,` — needs real vector export, SVGO won't help) vs real paths (SVGO it).
+- **Route-level code splitting uses `React.lazy` + `Suspense fallback={null}`.** All `pages/*` are lazy; `Shell`, `ProtectedRoute`, `AdminShell` stay eager. Named-export admin pages need the `.then(m => ({ default: m.X }))` shim — `React.lazy` requires a `default` export. If you get `Element type is invalid` on `/admin/artworks` or `/admin/music`, the shim is missing.
+
+## Compromised credentials (rotate before Phase 5.0)
+
+- **Railway `POSTGRES_PASSWORD`** — leaked in chat during Block 3.12 verification. **ROTATED in 4.10.** Confirm `.env` untracked.
+- **Full `apps/api/.env` contents pasted in 4.10 chat** — DB password, `ADMIN_PASSWORD`, `JWT_SECRET`, Cloudinary API key/secret, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY` were all visible. **Phase 5.0 must rotate all of these.** If `.env` was ever committed, `git rm --cached apps/api/.env` + add to `.gitignore` first.
+- **No Stripe or Resend keys were leaked outside the 4.10 `.env` paste** — referenced by name only otherwise.
