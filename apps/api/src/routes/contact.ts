@@ -4,11 +4,6 @@ import { prisma } from '../lib/prisma.js';
 
 const router = Router();
 
-/**
- * POST /api/contact
- * Public — no auth. Validates with createContactMessageSchema.
- * Returns only { id, createdAt } — the submitter doesn't need internal fields.
- */
 router.post('/', async (req, res, next) => {
   try {
     const parsed = createContactMessageSchema.safeParse(req.body);
