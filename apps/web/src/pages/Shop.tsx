@@ -1,68 +1,92 @@
 import { useMemo, useState } from 'react';
 import { productCategorySchema, type ProductCategory } from '@duhartist/shared';
-import { useProducts } from '@/lib/queries/products';
+import { useShopInfinite } from '@/lib/queries/shop-infinite';
+import { Container } from '@/components/layout/Container';
 import { ProductCard } from '@/components/shop/ProductCard';
+import { FilterButtons } from '@/components/home/FilterButtons';
+
+const FILTER_OPTIONS = [
+  { value: null, label: 'All' },
+  ...productCategorySchema.options.map((c) => ({
+    value: c,
+    label: c.charAt(0) + c.slice(1).toLowerCase(),
+  })),
+];
 
 export default function Shop() {
-  const [category, setCategory] = useState<ProductCategory | undefined>();
-  const { data, isLoading, error } = useProducts({ category });
+  const [category, setCategory] = useState<ProductCategory | null>(null);
 
-  const categories = useMemo(() => productCategorySchema.options, []);
+  const {
+    data,
+    isLoading,
+    error,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useShopInfinite({ category: category ?? undefined });
+
+  const products = useMemo(
+    () => data?.pages.flatMap((p) => p.products) ?? [],
+    [data],
+  );
+
+  const activeLabel = category
+    ? category.charAt(0) + category.slice(1).toLowerCase()
+    : 'All';
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-12">
-      <h1 className="text-2xl font-semibold">Shop</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
+    <Container size="default" className="py-section">
+      <h1 className="type-h2">Shop</h1>
+      <p className="type-caption mb-4 text-muted-foreground">{activeLabel}</p>
+      <p className="type-body-lg mb-8 text-muted-foreground">
         Prints, apparel, and small goods.
       </p>
 
-      <div className="mt-6 flex flex-wrap gap-2">
-        <button
-          onClick={() => setCategory(undefined)}
-          className={`rounded-full border px-3 py-1 text-xs ${
-            category === undefined
-              ? 'border-foreground bg-foreground text-background'
-              : 'border-border text-muted-foreground hover:border-foreground/40'
-          }`}
-        >
-          All
-        </button>
-        {categories.map((c) => (
-          <button
-            key={c}
-            onClick={() => setCategory(c)}
-            className={`rounded-full border px-3 py-1 text-xs ${
-              category === c
-                ? 'border-foreground bg-foreground text-background'
-                : 'border-border text-muted-foreground hover:border-foreground/40'
-            }`}
-          >
-            {c.charAt(0) + c.slice(1).toLowerCase()}
-          </button>
-        ))}
+      <div className="mb-8">
+        <FilterButtons
+          options={FILTER_OPTIONS}
+          value={category}
+          onChange={(v) => setCategory(v as ProductCategory | null)}
+          aria-label="Filter shop by category"
+        />
       </div>
 
-      {isLoading && <p className="mt-12 text-sm text-muted-foreground">Loading…</p>}
+      {isLoading && <p className="type-body text-muted-foreground">Loading…</p>}
 
       {error && (
-        <p className="mt-12 text-sm text-destructive">
+        <p className="type-body text-destructive">
           Failed to load products. Please refresh.
         </p>
       )}
 
-      {data && data.products.length === 0 && (
-        <p className="mt-12 text-sm text-muted-foreground">
+      {!isLoading && !error && products.length === 0 && (
+        <p className="type-body text-muted-foreground">
           Nothing here yet{category ? ` in ${category.toLowerCase()}` : ''}.
         </p>
       )}
 
-      {data && data.products.length > 0 && (
-        <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {data.products.map((p) => (
-            <ProductCard key={p.id} product={p} />
-          ))}
-        </div>
+      {products.length > 0 && (
+        <>
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {products.map((p, i) => (
+              <ProductCard key={p.id} product={p} priority={i < 3} />
+            ))}
+          </div>
+
+          {hasNextPage && (
+            <div className="mt-12 text-center">
+              <button
+                type="button"
+                onClick={() => fetchNextPage()}
+                disabled={isFetchingNextPage}
+                className="type-body rounded-md border border-border px-6 py-2 transition-colors hover:border-foreground/40 disabled:opacity-50"
+              >
+                {isFetchingNextPage ? 'Loading…' : 'Load more'}
+              </button>
+            </div>
+          )}
+        </>
       )}
-    </div>
+    </Container>
   );
 }

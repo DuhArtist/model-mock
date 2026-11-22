@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router-dom';
 import { useArtworkBySlug } from '@/lib/queries/artworks';
+import { Container } from '@/components/layout/Container';
 
 export default function ArtDetail() {
   const { slug } = useParams<{ slug: string }>();
@@ -7,26 +8,26 @@ export default function ArtDetail() {
 
   if (isLoading) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-12">
-        <p className="text-muted-foreground">Loading…</p>
-      </div>
+      <Container size="default" className="py-12">
+        <p className="type-body text-muted-foreground">Loading…</p>
+      </Container>
     );
   }
 
   if (error || !artwork) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-12">
-        <h1 className="mb-4 text-2xl font-semibold">Artwork not found</h1>
-        <Link to="/art" className="text-sm underline">
+      <Container size="default" className="py-12">
+        <h1 className="type-h1 mb-4">Artwork not found</h1>
+        <Link to="/art" className="type-body underline">
           ← Back to all art
         </Link>
-      </div>
+      </Container>
     );
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-12">
-      <Link to="/art" className="mb-6 inline-block text-sm underline">
+    <Container size="default" className="py-12">
+      <Link to="/art" className="type-body mb-6 inline-block underline">
         ← Back to all art
       </Link>
 
@@ -40,28 +41,28 @@ export default function ArtDetail() {
         </div>
 
         <div>
-          <h1 className="text-3xl font-semibold">{artwork.title}</h1>
-          <div className="mt-2 space-y-1 text-sm text-muted-foreground">
+          <h1 className="type-h1">{artwork.title}</h1>
+          <div className="type-body mt-2 space-y-1 text-muted-foreground">
             {artwork.medium && <p>{artwork.medium}</p>}
             {artwork.dimensions && <p>{artwork.dimensions}</p>}
             {artwork.year && <p>{artwork.year}</p>}
           </div>
 
           {artwork.description && (
-            <p className="mt-6 whitespace-pre-line text-sm">
+            <p className="type-body mt-6 whitespace-pre-line">
               {artwork.description}
             </p>
           )}
 
           {artwork.available && artwork.price !== null && (
-            <p className="mt-6 text-lg font-medium">
+            <p className="type-body-lg mt-6 font-medium">
               ${(artwork.price / 100).toFixed(2)}
             </p>
           )}
 
           {artwork.soundsLike && (
             <div className="mt-8 rounded-lg border bg-muted/30 p-4">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <p className="type-caption mb-2 text-muted-foreground">
                 Sounds like
               </p>
               <Link
@@ -74,8 +75,8 @@ export default function ArtDetail() {
                   className="h-16 w-16 rounded object-cover"
                 />
                 <div>
-                  <p className="font-medium">{artwork.soundsLike.title}</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="type-body font-medium">{artwork.soundsLike.title}</p>
+                  <p className="type-caption text-muted-foreground">
                     {artwork.soundsLike.type} ·{' '}
                     {new Date(artwork.soundsLike.releaseDate).getFullYear()}
                   </p>
@@ -85,6 +86,6 @@ export default function ArtDetail() {
           )}
         </div>
       </div>
-    </div>
+    </Container>
   );
 }

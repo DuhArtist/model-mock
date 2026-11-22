@@ -56,9 +56,26 @@ router.get('/', optionalAuth, async (req: AuthenticatedRequest, res, next) => {
         : {}
       : { available: true };
 
+        // Resolve collection slug → id if provided (client sends slug).
+    let resolvedCollectionId = q.collectionId;
+    if (!resolvedCollectionId && q.collection) {
+      const c = await prisma.collection.findUnique({
+        where: { slug: q.collection },
+        select: { id: true },
+      });
+      if (!c) {
+        res.json({
+          items: [],
+          meta: { page: 1, limit: q.limit, total: 0, totalPages: 0 },
+        });
+        return;
+      }
+      resolvedCollectionId = c.id;
+    }
+
     const where = {
       ...availabilityFilter,
-      ...(q.collectionId ? { collectionId: q.collectionId } : {}),
+      ...(resolvedCollectionId ? { collectionId: resolvedCollectionId } : {}),
       ...(q.search
         ? {
             OR: [
@@ -70,11 +87,14 @@ router.get('/', optionalAuth, async (req: AuthenticatedRequest, res, next) => {
     };
 
     const [items, total] = await Promise.all([
-      prisma.artwork.findMany({
+            prisma.artwork.findMany({
         where,
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
         skip: (q.page - 1) * q.limit,
         take: q.limit,
+        include: {
+          collection: { select: { id: true, slug: true, title: true } },
+        },
       }),
       prisma.artwork.count({ where }),
     ]);

@@ -7,6 +7,7 @@ import {
   MAX_QUANTITY,
   selectQuantityFor,
 } from '@/stores/cart.store';
+import { Container } from '@/components/layout/Container';
 import type { ProductVariant } from '@duhartist/shared';
 
 function variantLabel(v: ProductVariant): string {
@@ -36,19 +37,19 @@ export default function ShopDetail() {
 
   if (isLoading) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-12 text-sm text-muted-foreground">
-        Loading…
-      </div>
+      <Container size="default" className="py-section">
+        <p className="type-body text-muted-foreground">Loading…</p>
+      </Container>
     );
   }
   if (error || !product) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-12">
-        <p className="text-sm text-destructive">Product not found.</p>
-        <Link to="/shop" className="mt-4 inline-block text-sm underline">
+      <Container size="default" className="py-section">
+        <p className="type-body text-destructive">Product not found.</p>
+        <Link to="/shop" className="type-body mt-4 inline-block underline">
           Back to shop
         </Link>
-      </div>
+      </Container>
     );
   }
 
@@ -76,8 +77,11 @@ export default function ShopDetail() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-12">
-      <Link to="/shop" className="text-sm text-muted-foreground hover:text-foreground">
+    <Container size="default" className="py-section">
+      <Link
+        to="/shop"
+        className="type-body text-muted-foreground transition-colors hover:text-foreground"
+      >
         ← Shop
       </Link>
 
@@ -87,25 +91,29 @@ export default function ShopDetail() {
             <img
               src={product.images[0]}
               alt={product.name}
+              loading="eager"
+              {...{ fetchpriority: 'high' }}
               className="h-full w-full object-cover"
             />
           ) : (
-            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+            <div className="type-caption flex h-full items-center justify-center text-muted-foreground">
               No image
             </div>
           )}
         </div>
 
         <div>
-          <h1 className="text-2xl font-semibold">{product.name}</h1>
-          <p className="mt-1 text-lg">${(unitPrice / 100).toFixed(2)}</p>
+          <h1 className="type-h1">{product.name}</h1>
+          <p className="type-body-lg mt-1">${(unitPrice / 100).toFixed(2)}</p>
           {product.description && (
-            <p className="mt-4 text-sm text-muted-foreground">{product.description}</p>
+            <p className="type-body mt-4 text-muted-foreground">
+              {product.description}
+            </p>
           )}
 
           {product.variants.length > 1 && (
             <div className="mt-6">
-              <label className="text-sm font-medium">Options</label>
+              <label className="type-caption">Options</label>
               <div className="mt-2 flex flex-wrap gap-2">
                 {product.variants.map((v) => {
                   const disabled = !v.active || v.inventory === 0;
@@ -114,14 +122,14 @@ export default function ShopDetail() {
                       key={v.id}
                       onClick={() => setSelectedVariantId(v.id)}
                       disabled={disabled}
-                      className={`rounded border px-3 py-1 text-sm ${
+                      className={`type-caption rounded border px-3 py-1 transition-colors ${
                         v.id === selectedVariantId
                           ? 'border-foreground bg-foreground text-background'
-                          : 'border-border hover:border-foreground/40'
+                          : 'border-border text-foreground hover:border-foreground/40'
                       } ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
                     >
                       {variantLabel(v)}
-                      {disabled && <span className="ml-1 text-xs">(out)</span>}
+                      {disabled && <span className="ml-1">(out)</span>}
                     </button>
                   );
                 })}
@@ -133,7 +141,7 @@ export default function ShopDetail() {
             <button
               onClick={handleAddToCart}
               disabled={outOfStock || atMax}
-              className="w-full rounded bg-foreground py-3 text-sm font-medium text-background disabled:cursor-not-allowed disabled:opacity-50"
+              className="type-body w-full rounded bg-foreground py-3 font-medium text-background transition-colors hover:bg-foreground/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {outOfStock
                 ? 'Out of stock'
@@ -142,13 +150,13 @@ export default function ShopDetail() {
                   : 'Add to cart'}
             </button>
             {inCartQty > 0 && (
-              <p className="mt-2 text-center text-xs text-muted-foreground">
+              <p className="type-caption mt-2 text-center text-muted-foreground">
                 {inCartQty} already in cart
               </p>
             )}
           </div>
         </div>
       </div>
-    </div>
+    </Container>
   );
 }

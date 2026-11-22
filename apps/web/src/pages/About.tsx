@@ -1,8 +1,11 @@
+import { ButtonLink } from '@/components/primitives/ButtonLink';
+import { Container } from '@/components/layout/Container';
+
 export default function About() {
   return (
-    <div className="max-w-3xl mx-auto px-6 py-24">
-      <h1 className="text-3xl font-semibold tracking-tight mb-6">About</h1>
-      <div className="space-y-4 text-muted-foreground leading-relaxed">
+    <Container size="narrow" className="py-section">
+      <h1 className="type-h1 mb-6">About</h1>
+      <div className="type-body space-y-4 text-muted-foreground">
         <p>
           DuhArtist is a project at the intersection of visual art and music.
           Every artwork has a sound; every release has a visual companion.
@@ -12,6 +15,11 @@ export default function About() {
           them, and pick up prints when they're available.
         </p>
       </div>
-    </div>
+      <div className="mt-10">
+        <ButtonLink to="/contact" variant="outline">
+          Get in touch
+        </ButtonLink>
+      </div>
+    </Container>
   );
 }

@@ -1,11 +1,13 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
+import { X } from 'lucide-react';
 import {
   useCartStore,
   selectItemCount,
   MAX_QUANTITY,
 } from '@/stores/cart.store';
 import { useProducts } from '@/lib/queries/products';
+import { ButtonLink } from '@/components/primitives/ButtonLink';
 import type { ProductWithVariants, ProductVariant } from '@duhartist/shared';
 
 interface Props {
@@ -61,41 +63,49 @@ export function CartDrawer({ open, onClose }: Props) {
   return (
     <>
       <div
-        className="fixed inset-0 z-40 bg-black/40"
+        className="fixed inset-0 z-40 bg-black/40 overlay-enter"
         onClick={onClose}
         aria-hidden="true"
       />
       <aside
-        className="fixed right-0 top-0 z-50 flex h-full w-full max-w-md flex-col border-l border-border bg-background shadow-xl"
+        className="fixed right-0 top-0 z-50 flex h-full w-full max-w-md flex-col border-l border-border bg-background shadow-(--shadow-drawer) drawer-enter"
         role="dialog"
         aria-label="Cart"
       >
         <header className="flex items-center justify-between border-b border-border px-4 py-3">
-          <h2 className="text-base font-medium">
-            Cart{' '}
-            {itemCount > 0 && (
-              <span className="text-muted-foreground">({itemCount})</span>
+          <h2 className="type-h4">
+            Cart{itemCount > 0 && (
+              <span className="type-caption ml-2 text-muted-foreground">
+                ({itemCount})
+              </span>
             )}
           </h2>
           <button
             onClick={onClose}
-            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="Close cart"
           >
-            ✕
+            <X className="size-5" aria-hidden="true" />
           </button>
         </header>
 
-        <div className="flex-1 overflow-y-auto px-4 py-3">
+        <div className="flex-1 overflow-y-auto px-4 py-4">
           {items.length === 0 && (
-            <p className="mt-6 text-sm text-muted-foreground">Your cart is empty.</p>
+            <div className="mt-8 text-center">
+              <p className="type-body mb-4 text-muted-foreground">
+                Your cart is empty.
+              </p>
+              <ButtonLink to="/shop" variant="outline" size="sm" onClick={onClose}>
+                Browse shop
+              </ButtonLink>
+            </div>
           )}
 
           {isLoading && items.length > 0 && (
-            <p className="mt-6 text-sm text-muted-foreground">Loading…</p>
+            <p className="type-body text-muted-foreground">Loading…</p>
           )}
 
-          <ul className="space-y-4">
+          <ul className="space-y-5">
             {lines.map((line) => (
               <li key={line.variantId} className="flex gap-3">
                 <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded bg-muted">
@@ -110,9 +120,9 @@ export function CartDrawer({ open, onClose }: Props) {
                 <div className="flex flex-1 flex-col">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="text-sm font-medium">{line.product.name}</p>
+                      <p className="type-h4">{line.product.name}</p>
                       {(line.variant.size || line.variant.color) && (
-                        <p className="text-xs text-muted-foreground">
+                        <p className="type-caption mt-0.5 text-muted-foreground">
                           {[line.variant.size, line.variant.color]
                             .filter(Boolean)
                             .join(' · ')}
@@ -121,7 +131,7 @@ export function CartDrawer({ open, onClose }: Props) {
                     </div>
                     <button
                       onClick={() => removeItem(line.variantId)}
-                      className="text-xs text-muted-foreground hover:text-foreground"
+                      className="type-caption text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     >
                       Remove
                     </button>
@@ -132,12 +142,12 @@ export function CartDrawer({ open, onClose }: Props) {
                         onClick={() =>
                           updateQuantity(line.variantId, line.quantity - 1)
                         }
-                        className="px-2 py-1 text-sm hover:bg-muted"
+                        className="px-2 py-1 text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                         aria-label="Decrease quantity"
                       >
                         −
                       </button>
-                      <span className="min-w-[2ch] px-2 text-center text-sm">
+                      <span className="type-body min-w-[2ch] px-2 text-center">
                         {line.quantity}
                       </span>
                       <button
@@ -145,13 +155,13 @@ export function CartDrawer({ open, onClose }: Props) {
                           updateQuantity(line.variantId, line.quantity + 1)
                         }
                         disabled={line.quantity >= MAX_QUANTITY}
-                        className="px-2 py-1 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+                        className="px-2 py-1 text-sm transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                         aria-label="Increase quantity"
                       >
                         +
                       </button>
                     </div>
-                    <p className="text-sm font-medium">
+                    <p className="type-body font-medium">
                       ${((line.unitPriceCents * line.quantity) / 100).toFixed(2)}
                     </p>
                   </div>
@@ -161,7 +171,7 @@ export function CartDrawer({ open, onClose }: Props) {
           </ul>
 
           {missingCount > 0 && (
-            <p className="mt-4 text-xs text-destructive">
+            <p className="type-caption mt-4 text-destructive">
               {missingCount} item{missingCount === 1 ? '' : 's'} in your cart are
               no longer available.
             </p>
@@ -169,20 +179,26 @@ export function CartDrawer({ open, onClose }: Props) {
         </div>
 
         <footer className="border-t border-border p-4">
-          <div className="mb-3 flex justify-between text-sm">
-            <span>Subtotal</span>
-            <span className="font-medium">${(subtotalCents / 100).toFixed(2)}</span>
+          <div className="mb-3 flex justify-between">
+            <span className="type-body">Subtotal</span>
+            <span className="type-body font-medium">
+              ${(subtotalCents / 100).toFixed(2)}
+            </span>
           </div>
-          <Link
-            to="/checkout"
-            onClick={onClose}
-            className={`block w-full rounded bg-foreground py-2 text-center text-sm font-medium text-background ${
-              lines.length === 0 ? 'pointer-events-none opacity-50' : ''
-            }`}
-          >
-            Checkout
-          </Link>
-          <p className="mt-2 text-center text-xs text-muted-foreground">
+          {lines.length === 0 ? (
+            <span className="type-body block w-full cursor-not-allowed rounded bg-foreground py-2 text-center font-medium text-background opacity-50">
+              Checkout
+            </span>
+          ) : (
+            <ButtonLink
+              to="/checkout"
+              onClick={onClose}
+              className="w-full justify-center"
+            >
+              Checkout
+            </ButtonLink>
+          )}
+          <p className="type-caption mt-2 text-center text-muted-foreground">
             Shipping & taxes calculated at checkout.
           </p>
         </footer>

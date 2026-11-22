@@ -4,7 +4,7 @@ Paste this file at the start of any AI chat about this project.
 
 ## Stack
 
-- Frontend: React 18 + Vite + TypeScript + Tailwind CSS + shadcn/ui
+- Frontend: React 18 + Vite + TypeScript + Tailwind CSS (v4 — CSS-first `@theme`) + shadcn/ui
 - Backend: Express + TypeScript + Prisma 7 (with `@prisma/adapter-pg`) + PostgreSQL
 - Shared: Zod schemas in `packages/shared/src/schemas/`
 - State (UI): Zustand
@@ -12,6 +12,9 @@ Paste this file at the start of any AI chat about this project.
 - Auth: JWT + bcrypt (admin only — no customer accounts in Phase 1)
 - Uploads: Cloudinary
 - Email: Resend
+- Payments: Stripe Checkout (hosted)
+- Icons: lucide-react
+- Fonts: DM Serif Display (display) + Archivo 300/400/500/700 (body), both via `@fontsource`
 - Deploy: Vercel (frontend) + Railway (backend + DB)
 
 ## Monorepo Structure
@@ -34,7 +37,7 @@ apps/
     src/
       routes/            # One file per resource
       middleware/        # auth.ts (requireAuth, requireAdmin)
-      lib/               # prisma.ts, auth.ts
+      lib/               # prisma.ts, auth.ts, alerts.ts, stripe.ts, email/
       generated/         # Prisma 7 client output (gitignored)
       index.ts
 
@@ -43,6 +46,7 @@ packages/
     src/
       schemas/           # Zod schemas (shared FE and BE)
       types/             # Types inferred from Zod
+
 
 Local paths (absolute):
 - Repo root: `~/Desktop/DuhArtist/web/duhartist`
@@ -55,6 +59,7 @@ Prisma Studio runs on a random port unless you pass `--port 5555`.
 
 - `apps/api/scripts/migrate-wordpress-artworks.ts` — fetches 14 artwork pages from WP REST API, downloads images, uploads to Cloudinary, creates Artwork records. Idempotent (skips existing slugs). `--dry-run` and `--slug=<slug>` flags.
 - `apps/api/scripts/migrate-local-music.ts` — reads `music-manifest.json`, uploads cover + AAC tracks to Cloudinary, creates MusicRelease + Tracks. Idempotent. `--dry-run` flag.
+- `apps/api/scripts/seed-products.ts` — seeds the 3 prod products (logo tee, pin-up print, sticker pack). Idempotent (skip-if-slug-exists). Run from `apps/api` per the tsx rule.
 - `apps/api/scripts/collections.json` — maps WP page slugs → collection slugs
 - `apps/api/scripts/music-manifest.json` — SRT release metadata + local file paths
 - `apps/api/scripts/README.md` — run instructions
@@ -86,6 +91,8 @@ These are **historical artifacts** — don't re-run against prod unless you inte
 - `src/lib/prisma.ts` sets `ssl` conditionally: `false` for `localhost`/`127.0.0.1`, `{ rejectUnauthorized: false }` otherwise. Without this, Prisma tries TLS against a local server that doesn't support it → "server does not support SSL connections."
 - **After any `prisma migrate deploy`, run `pnpm exec prisma generate` manually.** `deploy` applies migrations but does NOT regenerate the client — Prisma 7 behavior. `migrate dev` does both, but is local-only. Symptom if skipped: `Unknown argument 'X'` at runtime even though the column exists in the DB.
 - Production migrations are applied by Railway's Pre-deploy Command (`prisma migrate deploy`); the Build Command runs `prisma generate`. Don't apply prod migrations by hand.
+- Hand-written migrations are fine (no Prisma model change required): `mkdir -p prisma/migrations/$(date +%Y%m%d%H%M%S)_<name>` + a `migration.sql`. If two timestamps collide, `prisma migrate deploy` fails with `P3015 Could not find the migration file` — delete the empty directory and re-run.
+- **`CREATE SEQUENCE` is not expressible in `schema.prisma`** (Prisma 7). Create it in a hand-written migration (`CREATE SEQUENCE order_number_seq START WITH 1 INCREMENT BY 1;`). Webhook reads it via `prisma.$queryRaw\`SELECT nextval('order_number_seq')\``.
 
 ## Shared package specifics (IMPORTANT)
 
@@ -95,6 +102,74 @@ These are **historical artifacts** — don't re-run against prod unless you inte
 - `apps/api/tsconfig.json` MUST use `"module": "NodeNext"` + `"moduleResolution": "NodeNext"` (it runs directly under Node, unlike the bundled web app). This is what forces `.js` extensions on relative imports at compile time.
 - All relative imports inside `packages/shared/src/**` MUST include `.js` extensions in source (e.g. `from './common.js'`, `from './schemas/index.js'`). This is what Node ESM at runtime requires; `tsc` accepts it in source.
 - `packages/shared/package.json` MUST be valid JSON with `"type": "module"`, `"main": "./dist/index.js"`, `"types": "./dist/index.d.ts"`, and an `exports` map that resolves `.` to `{ types: dist/index.d.ts, import: dist/index.js }`.
+- **One schema file per concept.** `commerce.ts` owns Product/ProductVariant/Order/OrderItem/OrderStatus/ShippingAddress **and** their create/update/list/detail variants. Adding a parallel `product.ts` / `order.ts` produces TS2308 ambiguity errors (the exact mistake made in Block 3.1, reverted in 3.1-fix). New commerce schemas go into `commerce.ts`; genuinely new domains (cart) get their own file.
+- **Artwork list response shape.** `GET /api/artworks` returns `collection: { id, slug, title } | null` per item (Prisma `include` on the `Collection` relation). `artworkSchema` in shared mirrors this via `.nullable().optional()`; `createArtworkSchema` omits it. `GET /api/artworks` also accepts `?collection=<slug>` (client-facing filter, resolved server-side to `collectionId`). The `?collectionId=<cuid>` form is still supported for admin.
+- **Artwork list response — `.meta.optional()` in the shop equivalent.** `GET /api/products` returns `{ products }` with no `meta` (Phase 3 shape). The `shop-infinite` hook treats `meta` as optional and derives `hasNextPage` from it. Do not assume pagination on `/api/products` without checking.
+
+## Design system (Phase 4 — established across Blocks 4.1–4.8)
+
+Full detail lives in `DESIGN.md`. The conventions below are the load-bearing invariants — the things that, if broken, will silently regress the design system.
+
+### Tokens & theme
+
+- Tailwind v4, CSS-first. Tokens live in `apps/web/src/index.css` under `@theme static` and `:root` / `.dark`. **No `tailwind.config.ts` — the CSS file is the config.**
+- **`@theme static`, not `@theme inline`.** `inline` does not emit unused variables to `:root`, which means `getComputedStyle` reads them as empty and Phase 4's token verification fails. `static` forces emission. Only switch to `inline` for individual tokens that need to *reference* a `:root` var without duplicating its value (like `--color-card: var(--card)`).
+- Phase 4 tokens live alongside the shadcn `@theme` block. Do not remove or rename the shadcn tokens.
+- **Fonts:** `--font-sans` = Archivo, `--font-heading` = `var(--font-display)` = DM Serif Display. Loaded via `@fontsource` imports in `main.tsx` (Archivo 300/400/500/700, DM Serif Display 400). **Do not** reintroduce `@fontsource-variable/inter`.
+- **Brand hexes are placeholders** (`#1a1a1a`, `#faf7f2`, `#c8553d`, etc.). They are structurally correct but not brand-final. Swap before public launch — see DESIGN.md "Placeholders" note.
+- **DM Serif Display has only weight 400.** The `type-*` utility classes force `font-weight: 400` to prevent synthetic bold. Do not remove this from `type-display` / `type-h1` / `type-h2` / `type-h3`. (`type-h4` is sans, not display.)
+
+### Type scale
+
+Utility classes in `index.css` under `@layer utilities`:
+
+- `type-display` — Home hero / 404 title. DM Serif Display, `clamp(2.5rem, 6vw + 1rem, 4.5rem)`.
+- `type-h1` — Page title (About, Contact, DuhGallery, Music). `clamp(2rem, 4vw + 0.75rem, 3rem)`.
+- `type-h2` — Section heading. `clamp(1.5rem, 2.5vw + 0.5rem, 2.25rem)`.
+- `type-h3` — Tile title (Music strip tiles, ArtTile). `clamp(1.25rem, 1.5vw + 0.5rem, 1.625rem)`.
+- `type-h4` — Small tile title (Art grid tiles, HomeArtStrip tiles, cart drawer item names). Sans 500, `1rem`.
+- `type-body` — 16px sans, 1.65 line-height.
+- `type-body-lg` — 18px sans, 1.6 line-height. Lead paragraphs.
+- `type-caption` — 12px sans, 0.06em tracking, uppercase. Metadata, labels, filter button text, error messages.
+
+Every public page's raw `<h1>` / `<h2>` / `<h3>` / `<p>` uses one of these, not raw `text-xl` etc. Exceptions are documented in DESIGN.md.
+
+### Cloudinary URL conventions (do not break)
+
+- **Artwork images never crop.** URLs use `c_scale,w_<n>,q_auto,f_auto` — **not** `c_fill`, **not** `ar_*`, **not** `c_pad`, **not** `b_*`. Preserve the source aspect ratio; never pad.
+  - Grid / strip tiles: `w_600` (`cloudinaryGrid`).
+  - Detail / hero: `w_1600` (`cloudinaryHero`).
+  - Product images: existing Cloudinary URLs are fine (square-ish thumbs OK for products — the "no crop" rule applies to *artworks*).
+- **Server-side compression is a Cloudinary feature.** `q_auto,f_auto` handles WebP/AVIF + quality. Don't manually re-encode artwork images; change the URL, not the asset.
+- **`apps/web/src/lib/cloudinary.ts` is the only place that builds these URLs.** Two exports: `cloudinaryHero(url)` → `w_1600`, `cloudinaryGrid(url)` → `w_600`. Both strip any existing `c_*/w_*/q_*/f_*` segment before inserting the target transform. Do not inline Cloudinary transform strings in components.
+- **Hero gallery strip:** `cloudinaryHero(a.imageUrl)` at first-row tiles (larger render size), `cloudinaryGrid` at grid tiles.
+- **Artwork grid (masonry):** `cloudinaryGrid` at all tiles.
+- **Home art strip:** `cloudinaryGrid`. Home music strip: raw `coverImage` (album art can crop).
+- **MusicDetail cover:** `cloudinaryHero`. MusicDetail companions: `cloudinaryGrid`.
+
+### Masonry
+
+- **`/art` masonry uses CSS columns**, not JS. `columns-1 sm:columns-3 xl:columns-4` on the wrapper, `[&>*]:mb-6 [&>*]:break-inside-avoid` on children. Zero JS, reflows on resize for free.
+- **Home art strip is NOT masonry.** It is a horizontal scroller (`HorizontalStrip`) with fixed 260px tiles. Home's strip is a curated carousel; `/art` is the full gallery.
+- **Tiles never force an aspect ratio in masonry.** Height comes from the image's intrinsic aspect at the rendered column width. No `aspect-[3/4]`, no letterbox. That's the "reflows without crop" requirement.
+- Home strip tiles **do** use `aspect-[3/4]` because they scroll horizontally and need fixed cadence.
+
+### Motion
+
+CSS-first, no Framer Motion. `useInView` (IntersectionObserver) is the only JS motion primitive. Rules in DESIGN.md "Motion rules." Every animation is gated by `@media (prefers-reduced-motion: reduce)` in `index.css`.
+
+### Image priority
+
+- Above-fold / LCP candidates: `loading="eager"` + `fetchpriority="high"`.
+- Everything else: `loading="lazy"`.
+- On `/art`, first 6 tiles eager; remainder lazy. On `/shop`, first 3 eager. On Home, hero bg + first hero tile eager, strip tiles lazy.
+- `fetchpriority` **must be passed via spread** (`{...{ fetchpriority: 'high' }}` or `{...(cond ? { fetchpriority: 'high' } : {})}`), never as a direct JSX attribute. React's TS types don't accept lowercase `fetchpriority` as a direct prop; the spread bypasses the check and React still renders the lowercase DOM attribute.
+
+### Admin shell
+
+- `AdminShell.tsx` uses the same tokens and type scale as the public shell (sidebar `w-(--sidebar-width)`, logo wordmark, `type-body` nav, `type-caption` for "Admin" label + copyright).
+- **Admin *pages* are not restyled.** `AdminDashboard`, `AdminProducts`, `AdminOrders`, `AdminOrderDetail`, `AdminArtworks`, `AdminMusic` and their modals keep their internal styles. Phase 5 handles inner-page restyle.
+- `AdminLogin.tsx` — same. `Card` + raw `<input>` (shadcn `Input` has the ref bug), `<Button>` submit. Only `type-caption` on error `<p>`s and `aria-invalid` / `aria-describedby` linkage are Phase 4.
 
 ## Rules
 
@@ -108,45 +183,38 @@ These are **historical artifacts** — don't re-run against prod unless you inte
 8. File names: components PascalCase, everything else kebab-case.
 9. Secrets stay in .env. Never commit keys, connection strings, or API tokens.
 10. Keep files under 200 lines. Split when they grow.
+11. **`<Button asChild>` is banned.** Use `ButtonLink` (internal links) or `ExternalButtonLink` (external). Both in `components/primitives/ButtonLink.tsx`. shadcn's `base-vega` `<Button asChild>` can render a duplicate element — this ban is the permanent fix.
+12. **Raw `<input>` / `<textarea>` with the shadcn className string** for any RHF-registered field. shadcn `base-vega` `Input`/`Textarea` don't forward refs, so `form.register(...)` silently drops input. Workaround string: `'flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-sm transition-colors ...'` — see `AdminLogin.tsx`, `Contact.tsx` for the canonical versions.
 
 ## Phase Discipline
 
-Phase 1 (Foundation) — **COMPLETE**
-
-- ✅ Block 1: Monorepo scaffold, deploy pipeline, CONVENTIONS.md
-- ✅ Block 2: Prisma schema (11 tables), Railway DB, seed admin, JWT auth
-  - ✅ 2.1 Railway + Prisma install
-  - ✅ 2.2 Schema (11 tables)
-  - ✅ 2.3 Seed admin user (bcrypt)
-  - ✅ 2.4 Prisma client wired to Express; `/api/health/db` returns userCount
-  - ✅ 2.5 Auth endpoints: `POST /api/auth/login`, `GET /api/auth/me`, `requireAuth`, `requireAdmin`
-- ✅ Block 3: Shared Zod schemas (all schemas + inferred types; both apps consume via `@duhartist/shared`)
-- ✅ Block 4: Admin login page (Zustand auth store, axios Bearer interceptor, RHF+Zod form, ProtectedRoute, sonner toasts)
-- ✅ Block 5: Public route skeleton (Home, Music, Art, Shop, Contact, About, NotFound) + Shell layout (Navbar/Footer/Outlet) + Contact form stub (client-side validation only; POST wired in Phase 2)
-- ✅ Block 6: Deploy to Vercel + Railway; point duhartist.com
-
-Phase 2 (Content) — **COMPLETE**
-
-Block 2.1: Cloudinary upload endpoint — ✅ COMPLETE
-Block 2.2: Art CRUD backend — ✅ COMPLETE
-Block 2.2.5: Shared schema drift reconciliation — ✅ COMPLETE
-Block 2.3: Music CRUD backend — ✅ COMPLETE
-Block 2.4: Admin UI — art + music CRUD — ✅ COMPLETE
-Block 2.4e: Collections admin — DEFERRED to Phase 5
-Block 2.5: Public pages — Art + Music — ✅ COMPLETE
-Block 2.6: Contact form wiring — ✅ COMPLETE
-Block 2.7: WordPress migration — ✅ COMPLETE
-Block 2.8: Deploy verification — ✅ COMPLETE
+Phase 1 (Foundation) — **COMPLETE** (Blocks 1–6)
+Phase 2 (Content) — **COMPLETE** (Blocks 2.1–2.8; 2.4e deferred to Phase 5)
+Phase 3 (Commerce) — **COMPLETE** (Blocks 3.1–3.12 + 3.11b; live order verified: `DUH-2026-0001 | PAID | 1800`)
 
 Content migrated:
 - 14 artworks across 4 collections (pin-ups, flower-girls, subtles, collaborative)
 - 1 music release (SRT) with 3 tracks + streaming links
+- 3 products with variants; at least one verified live order
 - All live in production at duhartist.com
 
-Later phases (do not skip ahead):
-- Phase 3: Commerce (products, cart, Stripe checkout, order management)
-- Phase 4: Design system (colors, fonts, spacing, hero with sidebar, footer overhaul)
-- Phase 5: Admin polish + template extraction
+**Phase 4 (Design System) — IN PROGRESS**
+
+Completed blocks:
+- ✅ 4.1 Design tokens & Tailwind theme
+- ✅ 4.2 Typography system
+- ✅ 4.3 Layout shell (Navbar + Footer + Container + `ButtonLink`)
+- ✅ 4.4 Home page (dark hero + 3-image gallery, art strip w/ collection filters, music strip w/ type filters, shop strip w/ category filters, texture)
+- ✅ 4.5 Public page redesigns (Art masonry + collection filter + pagination; Music strips + filters; Music detail cover + streaming chips + tracklist + audio; Shop grid + filter + detail; CartDrawer restyle; About; Contact; styled 404)
+- ✅ 4.6 Motion & micro-interactions (page fade, image reveal, badge bump, drawer slide, lift-on-hover; reduced-motion kill switch)
+- ✅ 4.7 Admin shell (light touch — tokens + typography on `AdminShell.tsx`; pages untouched)
+
+Remaining blocks:
+- 🟡 4.8 Accessibility & performance pass — `tsc` fixes shipped; skip link, focus trap, aria-describedby, badge contrast fixed. **Lighthouse production-build audit still pending.** Run against `pnpm build && pnpm preview` in incognito, not against the dev server (dev-server numbers are noise).
+- ⬜ 4.9 Design system documentation (finalize `DESIGN.md`)
+- ⬜ 4.10 Deploy verification (push, deploy, spot-check every public page, **re-run Phase 3 live purchase**; gate on Resend domain verification + Railway `POSTGRES_PASSWORD` rotation)
+
+Later: Phase 5 (Admin polish + template extraction).
 
 ## Duo Concept (Art ↔ Music pairing)
 
@@ -154,101 +222,142 @@ Later phases (do not skip ahead):
 - **MusicRelease → Artwork** ("visual companion") is optional and currently unused. Prisma relation exists for future use.
 - Neither side requires the other. Deleting a MusicRelease sets `Artwork.soundsLikeId` to null.
 
-## Collections (Phase 2 gap)
+## Collections
 
 - 4 collections exist: `pin-ups`, `flower-girls`, `subtles`, `collaborative`
-- Artworks are linked via `collectionId` (set during WordPress migration)
-- **No admin UI for collections yet** — manage via Prisma Studio (`pnpm exec prisma studio --port 5555`)
-- Public `/art` page does not filter by collection yet
-- Phase 5 will add `/admin/collections` CRUD + artwork collection picker + public collection filter
+- Artworks linked via `collectionId` (set during WordPress migration)
+- Public `/art` filter is live (Phase 4.5). URL-driven via `?collection=<slug>`. Default on load: Pin-ups. "All" removed from `/art` per design decision.
+- Home art strip filter is live. Default: Pin-ups. No "All" (the strip is curated by collection, not a full list).
+- **No admin UI for collections yet** — manage via Prisma Studio (`pnpm exec prisma studio --port 5555`). Phase 5 adds `/admin/collections` CRUD.
+- **Slug → CUID resolution happens server-side.** `GET /api/artworks?collection=<slug>` resolves the slug to a CUID in the route, then filters. Client sends slug; client does not know CUIDs.
+
+## Commerce contract (do not break)
+
+[unchanged from Phase 3 — full section preserved below for reference]
+
+### Checkout → Stripe → webhook flow
+
+1. `POST /api/checkout/create-session` (public) validates the body with `checkoutRequestSchema` (shared), re-prices from **variant IDs** (never trusts client totals), persists the full priced payload in `pending_checkouts.payload` (JSONB), and passes only `metadata.pendingCheckoutId` (a cuid) to Stripe. **Do not put the payload back into Stripe metadata** — Stripe caps values at 500 chars.
+2. `POST /api/webhooks/stripe` (raw body, no `express.json()`) verifies signature with `STRIPE_WEBHOOK_SECRET`, then, in this exact order:
+   - **Idempotency FIRST** — `findUnique` on `Order.stripeSessionId`; if exists, return `200 { duplicate: true }`.
+   - Load `PendingCheckout` by `pendingCheckoutId`; 404 if missing.
+   - Allocate `orderNumber` via `nextval('order_number_seq')`.
+   - In a single `$transaction`: `updateMany` decrement each variant with `where: { id, active: true, inventory: { gte: qty } }`; if any `count === 0`, throw `SoldOutError`. Then `order.create` with `priceAtPurchase` from `pending_checkouts.payload.lineSnapshots[*].unitPriceCents`.
+   - On success: delete consumed `pendingCheckouts` row (best-effort), fire-and-forget `sendOrderConfirmation`.
+   - On `SoldOutError`: `alertOrderFailure`, return `200 { oversold: true }`.
+   - On P2002: re-check `findUnique` on `stripeSessionId`; if racing delivery won, return `200 { duplicate: true }`.
+
+### Money & units
+
+- **Cents everywhere on the wire.** `basePrice`, `price`, `subtotalCents`, `shippingCents`, `taxCents`, `totalCents`, `priceAtPurchase` are all integer `number`. No floats cross the boundary.
+- **Shipping:** US-only, flat $6.00 (`FLAT_SHIPPING_CENTS = 600`), free over $75 (`FREE_SHIPPING_THRESHOLD_CENTS = 7500`). Constants in `checkout.ts`.
+
+### Order numbering
+
+- Human-readable `DUH-<year>-<4-digit-padded nextval>`. Global sequence, not reset per year.
+- **Sequence drift:** if you insert an `Order` outside the webhook, reset with `SELECT setval('order_number_seq', (SELECT COALESCE(MAX(SUBSTRING("orderNumber" FROM 'DUH-[0-9]+-([0-9]+)')::int), 0) + 1 FROM orders), false);`. Symptom of drift: webhook 500 with `Unique constraint failed on the constraint: orders_orderNumber_key`.
+
+## Frontend patterns
+
+- **Auth state** — `apps/web/src/stores/auth.store.ts` (Zustand + localStorage persist, key `duhartist-auth`). Read via `useAuthStore((s) => s.token)` / `s.user`. Set via `setAuth(token, user)`; clear via `clearAuth()`.
+- **All HTTP calls** go through `apps/web/src/lib/api.ts` (axios). Request interceptor injects `Authorization: Bearer <token>`. Response interceptor calls `clearAuth()` on 401.
+  - `baseURL` = `(import.meta.env.VITE_API_URL ?? 'http://localhost:3000').replace(/\/$/, '') + '/api'`. Callers use `api.post('/auth/login')`, **not** `api.post('/api/auth/login')`.
+- **All server data** goes through TanStack Query hooks in `apps/web/src/lib/queries/`. Never call `api.get`/`api.post` from a component (Rule #5). Response shapes parsed with the matching Zod schema from `@duhartist/shared` inside the hook's `queryFn`/`mutationFn`.
+- **Pagination pattern** — `lib/queries/pagination.ts` exports `LIST_PAGE_SIZE`. Two infinite hooks: `useArtworksInfinite` (`lib/queries/artworks-infinite.ts`) and `useShopInfinite` (`lib/queries/shop-infinite.ts`). Both use `useInfiniteQuery` and return `{ data, fetchNextPage, hasNextPage, isFetchingNextPage }`. Pages that call them implement the "Load more" button pattern (see `/art`, `/shop`).
+- **Forms** — `useForm` + `zodResolver(<schema from @duhartist/shared>)`. For each field: `<Label>` + plain `<input>` (or shadcn `<Input>` if the ref bug is fixed — it isn't) + inline `<p className="type-caption text-destructive">{errors.x?.message}</p>` with `id="x-error"` and `aria-invalid`/`aria-describedby` on the input.
+- **Routes** — `apps/web/src/App.tsx`. Protected routes wrap their element in `<ProtectedRoute>`. Public routes live inside `<Shell>`; admin routes stay outside `<Shell>` (their own `AdminShell` layout).
+- **Toast** — `sonner`, mounted once in `main.tsx`. `toast.success`/`toast.error` from anywhere.
+
+## Cart store (do not bypass)
+
+- `apps/web/src/stores/cart.store.ts` — Zustand + `persist`, key `duhartist-cart`. Shape `{ items: CartItem[] }`. Actions: `addItem`, `removeItem`, `updateQuantity`, `clearCart`. Selectors: `selectItemCount`, `selectQuantityFor(variantId)`.
+- **Keyed by `variantId`** — each variant is its own line. Do not key by `productId`.
+- Components read via `useCartStore((s) => s.items)` and call actions directly. Do not fetch cart data from the server.
+- `MAX_QUANTITY` (exported from store) caps per-variant quantity.
+- On `/checkout/success`, `clearCart()` runs. If checkout creation succeeds but payment never completes, the cart remains — intentional.
+
+## Pending items (deferred — don't lose)
+
+### Phase 4 follow-ups (mostly addressed, kept for audit trail)
+
+- ⚠️ **DRY `checkoutRequestSchema`** — still not done. `cart.ts` inlines a stricter shipping shape than `commerce.ts`. Tighten before Phase 5.
+- ⚠️ **`/cart` page** — still a drawer only. Phase 5 candidate.
+- ⚠️ **Email HTML to template** — still inline. Phase 5 candidate.
+- ⚠️ **Resend domain verification** — **4.10 gate.** Verify `duhartist.com` in Resend, swap `RESEND_FROM_EMAIL` from sandbox sender.
+- ⚠️ **Image reordering in `ProductFormModal`** — still append-only. Phase 5.
+- ⚠️ **Lighthouse production-build audit (4.8)** — dev-server numbers are noise. Run against `pnpm build && pnpm preview` in Brave Incognito before 4.10.
+- ⚠️ **`@axe-core/cli` on Brave** — the driver can't find Brave's Chromium. Use Lighthouse Accessibility as the substitute; it runs axe-core rules internally.
+
+### Phase 5 follow-ups (unchanged)
+
+- Extract `optionalAuth` to `middleware/auth.ts`
+- Catch P2002 in products route (409 with field-specific message)
+- Document `req.params.id` narrowing (`reqParam(req, 'id')` helper)
+- `GET /api/checkout/config` — return `FLAT_SHIPPING_CENTS` and `FREE_SHIPPING_THRESHOLD_CENTS` so FE can show shipping before session creation
+- Tighten `sendOrderConfirmation` type (`SendableOrder`)
+- Replace `allowed.includes(x as never)` in `orders.ts` with `Set<OrderStatus>`
+- Cron for orphaned Cloudinary assets
+- `sendOrderConfirmation` re-fetches order after transaction — could return `include` directly
+- `PendingCheckout` cleanup cron (`DELETE FROM pending_checkouts WHERE "createdAt" < NOW() - INTERVAL '7 days'`)
+- `/admin/collections` CRUD + artwork collection picker
+
+## Auth contract (do not break)
+
+- `JWTPayload` in `apps/api/src/lib/auth.ts` is `{ userId: string; email: string; role: string }`. Signed with exactly these keys; `requireAuth` attaches verified payload to `req.user`.
+- `POST /api/auth/login` returns `{ token, user: { id, email, name, role, createdAt } }` — parsed by `loginResponseSchema` server-side before `res.json`.
+- `GET /api/auth/me` returns `{ user: { id, email, name, role, createdAt } }` — parsed by `meResponseSchema`.
+- `createdAt` fields always serialized with `.toISOString()` (ISO 8601 ending in `Z`).
+- Route handlers reading `req.user` must import `AuthenticatedRequest` from `middleware/auth.ts`. Do NOT inline-cast.
 
 ## What exists today (verified working)
 
 - Monorepo: pnpm workspaces + Turborepo. `pnpm dev` runs web + api together.
-- `@duhartist/shared` package imported successfully by both apps.
-  - Exports: all Zod schemas (`loginSchema`, `loginResponseSchema`, `meResponseSchema`, `artworkSchema`, etc.), inferred types, `SHARED_PACKAGE_VERSION`.
-  - Built output at `packages/shared/dist/` — always rebuild after editing source.
+- `@duhartist/shared` package imported successfully by both apps. Built output at `packages/shared/dist/` — always rebuild after editing source.
 - `apps/web` loads at http://localhost:5173 and in production at https://duhartist.com. Includes:
-  - React Router with `<Shell>` layout for public routes and standalone layout for `/admin/*`
-  - All public pages (Home, Music, Art, Shop, Contact, About, NotFound) as stubs
-  - Admin login page with Zustand persist, axios Bearer interceptor, RHF+Zod form, sonner toasts, `ProtectedRoute`
-  - TanStack Query hooks in `src/lib/queries/`
-- `apps/api` runs at http://localhost:3000 and in production at `https://chic-vitality-production-a921401c.up.railway.app`:
-  - `GET /api/health` → shared version + timestamp
-  - `GET /api/health/db` → DB connectivity + userCount
-  - `POST /api/auth/login`, `GET /api/auth/me` — JWT auth
-  - `GET/POST/PATCH/DELETE /api/artworks` — full CRUD, pagination, search, auth-dependent visibility
-  - `GET /api/artworks/by-slug/:slug` — public detail with `soundsLike` relation
-  - `GET/POST/PATCH/DELETE /api/music-releases` — full CRUD, inline track creation on POST
-  - `GET /api/music-releases/by-slug/:slug` — public detail with tracks + linked artworks
-  - `POST/PATCH/DELETE /api/music-releases/:id/tracks/:trackId` — track management
-  - `POST /api/uploads` — admin-only multipart image/audio to Cloudinary, **100 MB cap** (bumped from 25 MB for WAV files)
-  - `POST /api/contact` — public contact form submission
-- **100 MB upload cap** applies per file. Cloudinary's free tier limit for `resource_type: 'video'` (audio) is 100 MB. Files over that must be compressed (see `afconvert` note below).
-- Production DB has the migrated content (14 artworks, 1 release). Local dev DB has the same.
-- Railway PostgreSQL provisioned with all 11 tables migrated; admin user seeded (email `iamduhartist@pm.me`, role `ADMIN`).
-- Vercel deploys `apps/web` from `main`; Railway deploys `apps/api` from `main`.
-- Custom domain `duhartist.com` (and `www`) served by Vercel. CORS on Railway allows the Vercel production + custom domains.
-
+  - Public: Home (dark hero + gallery, art/music/shop strips w/ filters, texture), Art (`/art` with `?collection=` filter, masonry, pagination), ArtDetail, Music (spotlight + type-grouped strips + filters), MusicDetail (cover hero, streaming chips, tracklist w/ audio), Shop (grid + filters + pagination), ShopDetail (variant picker, add to cart), Checkout flow, CheckoutSuccess, CheckoutCancel, Contact (form + email line), About, NotFound
+  - Admin: AdminLogin, AdminDashboard, AdminProducts, AdminOrders, AdminOrderDetail, AdminArtworks, AdminMusic
+  - Shell: `GlobalCartButton` (fixed top-right), sidebar Navbar w/ logo wordmark + Connect/Music Pages dropdowns + copyright, mobile top bar w/ hamburger left, `PageFade`, `Footer` (newsletter + copyright + About/Contact)
+  - Design: `@theme static` tokens (brand colors, spacing, shadows, `--sidebar-width`, `--container-max`), type scale (`type-display`/`type-h1`/`type-h2`/`type-h3`/`type-h4`/`type-body`/`type-body-lg`/`type-caption`), SVG noise texture on `body::before`, dark hero band on Home, `ButtonLink`, `Container` (with `max-w-(--container-max)`, not `w-`), `NavDropdown` (native `<details>` + route/outside/Escape close), `HorizontalStrip` (CSS columns scroller with muted scrollbar), `RevealImage` (IntersectionObserver + fade + `fadeOnly` variant), `PageFade` (route-keyed), `CartBadge` (bump on count change), reduced-motion kill switch
+  - Accessibility (partial 4.8): skip-to-content link, mobile drawer focus trap + focus return, `aria-describedby` on Contact/AdminLogin errors, `focus-visible:ring` on custom buttons, `bg-foreground` cart badge (contrast fix)
+- `apps/api` at http://localhost:3000 and production on Railway. Includes:
+  - Health: `GET /api/health`, `GET /api/health/db`
+  - Auth: `POST /api/auth/login`, `GET /api/auth/me`
+  - Art: `GET/POST/PATCH/DELETE /api/artworks` (accepts `?collection=<slug>`), `GET /api/artworks/by-slug/:slug`
+  - Music: `GET/POST/PATCH/DELETE /api/music-releases`, `GET /api/music-releases/by-slug/:slug`, track CRUD
+  - Products: `GET/POST/PATCH/DELETE /api/products`, `GET /api/products/by-slug/:slug`, variant CRUD
+  - Checkout: `POST /api/checkout/create-session`
+  - Webhooks: `POST /api/webhooks/stripe` (raw body, signature, idempotent)
+  - Orders: `GET /api/orders`, `GET /api/orders/:id`, `PATCH /api/orders/:id`
+  - Uploads: `POST /api/uploads` — 100 MB cap per file
+  - Contact: `POST /api/contact`
+- **Production DB** — 14 artworks (4 collections), 1 release (SRT) + 3 tracks, 3 products w/ variants, ≥1 verified live order (`DUH-2026-0001 | PAID | 1800`), `order_number_seq` + `pending_checkouts` present.
+- Railway PostgreSQL provisioned; admin user seeded (`iamduhartist@pm.me`, role `ADMIN`).
+- Vercel deploys `apps/web` from `main`; Railway deploys `apps/api` from `main`. `duhartist.com` (and `www`) served by Vercel.
 
 ## Deployment (Phase 1 outcome — do not re-derive)
 
 ### Railway (API + DB)
 
-- One Railway project (`duhartist`) contains two services: `Postgres` and `duhartist-api`.
-- API service: GitHub repo `DuhArtist/duhartist`, **Root Directory empty** (monorepo root).
-- Build Command: `pnpm --filter @duhartist/shared build && pnpm --filter @duhartist/api exec prisma generate && pnpm --filter @duhartist/api build` (shared MUST build before api).
-- Start Command: `pnpm --filter @duhartist/api start`
-- Pre-deploy Command: `pnpm --filter @duhartist/api exec prisma migrate deploy`
-- Variables: `DATABASE_URL` = `${{Postgres.DATABASE_URL}}` (reference, internal); `JWT_SECRET`, `JWT_EXPIRES_IN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `CORS_ORIGINS`, `NODE_ENV=production`.
-- `CORS_ORIGINS` is comma-separated: `http://localhost:5173,https://duhartist.com,https://www.duhartist.com,https://duhartist.vercel.app`.
+- One project (`duhartist`) with services `Postgres` and `duhartist-api`.
+- Root Directory empty (monorepo root). Build Command: `pnpm --filter @duhartist/shared build && pnpm --filter @duhartist/api exec prisma generate && pnpm --filter @duhartist/api build`. Start Command: `pnpm --filter @duhartist/api start`. Pre-deploy: `pnpm --filter @duhartist/api exec prisma migrate deploy`.
+- Variables: `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`; `JWT_SECRET`, `JWT_EXPIRES_IN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `CORS_ORIGINS`, `NODE_ENV=production`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`, `WEB_URL=https://duhartist.com`.
+- `CORS_ORIGINS`: `http://localhost:5173,https://duhartist.com,https://www.duhartist.com,https://duhartist.vercel.app`.
+- **Railway does NOT seed data automatically.** Run `scripts/seed-products.ts` once against `DATABASE_PUBLIC_URL` or create via admin UI.
 
 ### Vercel (Web)
 
-- Project imports the same repo. **Root Directory: `apps/web`**. Framework Preset: Vite. Output Directory: `dist`.
-- Environment Variable: `VITE_API_URL` = `https://<railway-api-domain>` — **pure domain, no trailing slash, no `/api`** (the axios baseURL appends `/api`).
-- `VITE_API_URL` MUST be declared in `turbo.json` under `globalEnv` (or the `build` task's `env`), or Turbo strips it and the build silently falls back to `http://localhost:3000`.
-- `vercel.json` with the SPA rewrite MUST live **inside the Root Directory** (`apps/web/vercel.json`), not the repo root. Content:
-  - `{ "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }`
-- Env var changes require a new deployment (Vite inlines at build time). Saving a variable without redeploying does nothing.
-- Hobby plan only allows deploys whose commit author email matches the Vercel account owner.
+- Root Directory: `apps/web`. Framework: Vite. Output: `dist`.
+- `VITE_API_URL` = pure domain, no trailing slash, no `/api`. **Must be declared in `turbo.json` under `globalEnv`** or Turbo strips it.
+- `vercel.json` with SPA rewrite inside `apps/web/vercel.json`.
+- Env var changes require a new deployment (Vite inlines at build time).
+- Hobby plan: commit author email must match Vercel account owner.
 
-## Frontend patterns (established in Block 4)
+### Stripe Dashboard webhook
 
-- **Auth state** lives in `apps/web/src/stores/auth.store.ts` (Zustand + localStorage
-  persist, key `duhartist-auth`). Read via `useAuthStore((s) => s.token)` / `s.user`.
-  Set via `setAuth(token, user)`; clear via `clearAuth()`.
-- **All HTTP calls** go through `apps/web/src/lib/api.ts` (axios instance). The
-  request interceptor injects `Authorization: Bearer <token>` from the auth store.
-  The response interceptor calls `clearAuth()` on any 401 so a stale token never
-  survives a page load.
-    - `baseURL` = `(import.meta.env.VITE_API_URL ?? 'http://localhost:3000').replace(/\/$/, '') + '/api'`. Callers use `api.post('/auth/login')`, **not** `api.post('/api/auth/login')` — the base supplies `/api`.
-- **All server data** goes through TanStack Query hooks in `apps/web/src/lib/queries/`.
-  Never call `api.get`/`api.post` from a component (Rule #5). Response shapes are
-  parsed with the matching Zod schema from `@duhartist/shared` inside the hook's
-  `queryFn`/`mutationFn` — drift fails at the hook boundary, not inside the component.
-- **Forms** use `useForm` + `zodResolver(<schema from @duhartist/shared>)`. For each
-  field: `<Label>` + plain `<input>` (or shadcn `<Input>` if the ref bug is fixed) +
-  inline `<p className="text-sm text-destructive">{errors.x?.message}</p>`. Submit
-  errors → `toast.error(...)` from sonner.
-- **Routes** in `apps/web/src/App.tsx`. Protected routes wrap their element in
-  `<ProtectedRoute>`. Redirects preserve the intended URL via
-  `navigate('/admin/login', { state: { from: location.pathname } })`.
-- Public routes live inside `<Shell>` (layout route with `<Navbar> + <Outlet> +
-  <Footer>`). Admin routes (`/admin/login`, `/admin`) stay outside the Shell — they
-  have their own layout (Phase 5). Add new public pages as children of the Shell
-  route in `App.tsx`.
-- Multi-line text input: use `<textarea>` with the shadcn `textareaClass` string
-  (see `Contact.tsx`) — shadcn's `<Textarea>` component inherits the same
-  ref-forwarding issue as `<Input>`.
-
-## Auth contract (do not break)
-
-- `JWTPayload` in `apps/api/src/lib/auth.ts` is `{ userId: string; email: string; role: string }`. The token is signed with exactly these keys, and `requireAuth` attaches the verified payload to `req.user`.
-- `POST /api/auth/login` returns `{ token: string, user: { id, email, name, role, createdAt } }` — parsed by `loginResponseSchema` server-side before `res.json` to guarantee FE parity.
-- `GET /api/auth/me` returns `{ user: { id, email, name, role, createdAt } }` — parsed by `meResponseSchema`.
-- `createdAt` fields are **always** serialized with `.toISOString()` (ISO 8601 ending in `Z`). Do not rely on `res.json(Date)` coercion.
-- Route handlers that read `req.user` must import `AuthenticatedRequest` from `middleware/auth.ts` — its `user?: JWTPayload` type matches what `requireAuth` actually attaches. Do NOT inline-cast (`req as Request & { user?: { id: string } }`) — the compiler will believe the lie and hide a runtime bug.
+- Endpoint: `https://<railway-api-domain>/api/webhooks/stripe`, events: `checkout.session.completed`.
+- Signing secret goes into Railway `STRIPE_WEBHOOK_SECRET`. Local `.env` keeps the *CLI's* `whsec_` from `stripe listen` — different values, don't swap.
+- Local: `stripe listen --events checkout.session.completed --forward-to localhost:3000/api/webhooks/stripe`.
+- `stripe trigger payment_intent.succeeded` is not useful — webhook handles `checkout.session.completed` only.
 
 ## AI Pairing Protocol
 
@@ -262,35 +371,58 @@ No history lessons. No tangents. Focus on the current block.
 
 ## Known issues / fixes learned
 
-- Prisma CLI version must be pinned to `7.x`; do not use `latest` (it points to v8 RC, which breaks commands).
-- Vite caches dependencies in `apps/web/node_modules/.vite`. If the browser shows `504 (Outdated Optimize Dep)` errors, kill the dev server, `rm -rf apps/web/node_modules/.vite`, and restart.
-- If a dev server starts on port 5174, port 5173 is in use. Kill with `lsof -ti:5173 | xargs kill -9`.
-- In zsh, `!` in double quotes triggers history expansion. Use single quotes (`'ShayBae19!'`) or escape (`"ShayBae19\!"`), or run `set +H` to disable expansion for the session.
-- When pasting commands into Terminal, macOS smart quotes can corrupt the JSON. Disable in Terminal → Settings → Profiles → Keyboard → uncheck "Use smart quotes and dashes."
-- `DATABASE_URL` differs by context: **local dev** → `postgresql://<mac-username>@localhost:5432/duhartist_dev`; **prod seeding one-offs** → the Railway **public** URL (`DATABASE_PUBLIC_URL`), never the internal `${{...}}` template URL; **deployed API** → the internal template URL (set in Railway dashboard, not in local `.env`). Running `prisma migrate dev` against the prod URL is the mistake that happened in Phase 2 — see "Local dev database" section.
-- If Prisma reports `Database "generousking" does not exist`, the adapter is mis-parsing the URL. Parse it manually and pass discrete fields (`host`, `port`, `user`, `password`, `database`, `ssl`) — see `src/lib/prisma.ts`.
-- After editing `.env`, restart `pnpm dev` — the running process holds old values in memory.
-- macOS `cat` doesn't support `-A` (that's GNU). Use `cat -vet` or `sed -n '...p' | od -c` to reveal control chars when debugging `.env` problems.
-- `node --input-type=module -e "import { x } from '@duhartist/shared'"` only works when run from `apps/api` or `apps/web` — those are the only directories with a `node_modules/@duhartist/shared` symlink. Running from repo root → `ERR_MODULE_NOT_FOUND`. Workaround: save responses to `/tmp/foo.json` and parse from inside `apps/api`.
-- Nested directory imports in shared source need `/index.js`, file imports need `.js`. `export * from './schemas/index.js'` (not `'./schemas.js'`); `import { x } from './common.js'` (not `'./common'`).
-- If `@duhartist/shared` errors with "does not provide an export named X" at runtime but the typecheck passed, it's one of: (a) stale `dist/` — rebuild shared; (b) `dist/index.js` has extension-less re-exports — check `cat packages/shared/dist/index.js` and it should end every `from './...'` in `.js`; (c) invalid JSON in `packages/shared/package.json` — validate with `node -e "JSON.parse(require('fs').readFileSync(...,'utf8'))"`.
-- shadcn's `base-vega` `Input` (from `shadcn@latest` with Base UI) does not forward
-  refs. React Hook Form's `form.register(...)` relies on refs, so any `<Input>` used
-  with RHF silently fails to capture user input — the field looks editable but RHF
-  sees `undefined` and reports "Required" on every submit. Workaround used in Block 4:
-  plain `<input>` with the shadcn className string in `AdminLogin.tsx`. Any new form
-  in Phase 2+ must account for this until shadcn fixes the Base UI ref forwarding.
-- shadcn `base-vega` `<Button asChild>` may render two elements if the underlying
-  Base UI button doesn't support React.Children.only cloning. If you see a duplicate
-  button on Home/NotFound, use a plain `<Link>` with the button className inline
-  instead. Phase 4 design pass will pick a permanent pattern.
-- Railway / Vercel build from `origin/main`, not your working tree. Every "works locally, fails deployed" in Phase 1 was an uncommitted or untracked file. Before deploying, run `git ls-tree -r origin/main --name-only <path>` to confirm the file is actually on GitHub.
-- Railway auto-deploy only triggers on a new commit; "Redeploy" reuses an old snapshot. Use "Deploy Latest Commit" when in doubt.
-- Vercel Hobby blocks deploys whose commit author email doesn't match the Vercel account owner. If "Deployment cannot be redeployed" appears, push a fresh commit with the correct `git config user.email`.
-- A 405 from the deployed site on a POST that should hit the API means `VITE_API_URL` was malformed — the request was resolved relative to the current page. Confirm it's a full `https://` URL with no trailing slash and no `/api`.
-- To seed production: temporarily point local `DATABASE_URL` at `DATABASE_PUBLIC_URL`, run `pnpm --filter @duhartist/api exec prisma db seed`, then revert. `railway run` injects the internal URL, which your machine can't reach; `railway ssh` works but the runtime container has no `pnpm`/`npx`.
-- Zod `.nullable()` means "key must be present, value can be null". `.optional()` means "key may be omitted." For nullable Prisma columns in **create** schemas, use `.nullable().optional()` — otherwise clients must explicitly send `field: null` for every optional column. Symptom: `expected "string", received "undefined", path: ["description"]` on a create body that legitimately omits the field. Update schemas use `.partial()`, which already covers this.
-- **Cloudinary upload timeout on large files.** Default SDK timeout is 60s. A 42 MB WAV over a slow uplink exceeds it → `http_code: 499, TimeoutError`. Fix: (1) set `timeout: 300000` (5 min) in both `cloudinary.config()` and `upload_stream()` options, (2) compress WAVs to AAC/M4A before upload: `afconvert -f m4af -d aac -b 192000 input.wav output.m4a` (reduces 30-40 MB to 3-4 MB). The migration script at `apps/api/scripts/migrate-local-music.ts` includes both fixes.
-- **macOS folder names can contain invisible non-breaking spaces (`\xa0`).** `ls` and `find` show the folder as normal, but script paths fail because the character is U+00A0, not U+0020. Debug with `python3 -c "import os; print(repr(os.listdir('/path')))"` — `repr()` exposes `\xa0`. Fix: rename the folder to use regular spaces/hyphens, or copy paths from `repr()` output.
-- **`tsx` must be run from `apps/api`.** `pnpm exec tsx` from repo root fails with "Command 'tsx' not found" because the binary is workspace-local. Either `cd apps/api` first, or use `pnpm --filter @duhartist/api exec tsx`.
-- **Migration scripts expect `cwd = apps/api`.** `migrate-wordpress-artworks.ts` and `migrate-local-music.ts` read `scripts/collections.json` and `scripts/music-manifest.json` relative to cwd. Run from `apps/api`, not repo root.
+[unchanged verbatim from prior CONVENTIONS. All entries below still apply.]
+
+- Prisma CLI version pinned to `7.x`; not `latest` (v8 RC breaks commands).
+- Vite caches deps in `apps/web/node_modules/.vite`. `504 (Outdated Optimize Dep)` → kill dev, `rm -rf apps/web/node_modules/.vite`, restart.
+- Port 5174 means 5173 is in use: `lsof -ti:5173 | xargs kill -9`.
+- zsh `!` in double quotes triggers history expansion. Use single quotes or `set +H`.
+- macOS smart quotes can corrupt pasted JSON. Disable in Terminal → Settings → Profiles → Keyboard.
+- `DATABASE_URL` differs by context: local dev = `localhost:5432`; prod seeding = `DATABASE_PUBLIC_URL`; deployed API = internal template URL (set in Railway dashboard). Running `prisma migrate dev` against prod is the Phase 2 mistake.
+- `Database "generousking" does not exist` → adapter mis-parsing URL (see `src/lib/prisma.ts`).
+- After editing `.env`, restart `pnpm dev`.
+- macOS `cat` lacks `-A`; use `cat -vet` or `sed -n '...p' | od -c`.
+- `node --input-type=module -e "import { x } from '@duhartist/shared'"` only works from `apps/api` or `apps/web` (only dirs with the symlink).
+- Nested directory imports in shared need `/index.js`; file imports need `.js`.
+- `@duhartist/shared` "no exported member X" at runtime but `tsc` passed → stale `dist/` (rebuild), extension-less re-exports in `dist/index.js`, or invalid `package.json`.
+- shadcn `base-vega` `Input` doesn't forward refs — use raw `<input>` with className string. **Phase 4 formalized this as Rule #12.**
+- shadcn `base-vega` `<Button asChild>` may render duplicate elements. **Phase 4 banned `asChild` entirely (Rule #11); use `ButtonLink`/`ExternalButtonLink`.**
+- Railway/Vercel build from `origin/main`. `git ls-tree -r origin/main --name-only <path>` before deploying.
+- Railway "Redeploy" reuses old snapshot; use "Deploy Latest Commit".
+- Vercel Hobby blocks deploys when commit author email ≠ account owner.
+- 405 on deployed POST → `VITE_API_URL` malformed (relative path, trailing slash, or missing `/api`).
+- Seed prod: point `DATABASE_URL` at `DATABASE_PUBLIC_URL`, run seed, revert. `railway run` injects internal URL (unreachable). `railway ssh` has no `pnpm`/`npx`.
+- `railway run -- psql $DATABASE_URL` does not work (shell expands `$DATABASE_URL`; internal URL unroutable). Use `DATABASE_PUBLIC_URL` single-quoted.
+- `PUB=$(railway variables ... | grep '^DATABASE_PUBLIC_URL=')` can be empty — `echo "PUB=[$PUB]"` first.
+- Zod: `.nullable()` vs `.optional()` — create schemas need `.nullable().optional()` for optional Prisma columns.
+- Cloudinary upload timeout: set `timeout: 300000` and compress WAVs to AAC/M4A before upload.
+- macOS folder names can contain invisible `\xa0`. Debug with `python3 -c "import os; print(repr(os.listdir('/path')))"`.
+- `tsx` must run from `apps/api`.
+- Migration scripts expect `cwd = apps/api`.
+- Stripe metadata caps at 500 chars per value. **Do not put payloads in Stripe metadata** — persist to `pending_checkouts`, pass only the cuid.
+- Webhook idempotency must run BEFORE the `PendingCheckout` lookup.
+- Order number sequence drift — reset with `setval` query (see Commerce contract).
+- Resend rejects reserved domains (`example.com`, etc.).
+- `stripe listen` now requires `--events`.
+- `stripe trigger payment_intent.succeeded` is a dead end — the webhook handles `checkout.session.completed` only.
+
+**Phase 4 additions:**
+
+- **`@theme inline` doesn't emit unused tokens.** Use `@theme static` for Phase 4 tokens. `inline` defers to `:root` vars (which don't exist for literal values). Symptom: `getComputedStyle` returns `''` for every token.
+- **`fetchpriority` must be passed via spread, not as a direct JSX attribute.** React's TS types reject lowercase `fetchpriority` as a direct prop (`Property 'fetchpriority' does not exist on type 'ImgHTMLAttributes'`); passing `fetchPriority` (camelCase) triggers a runtime warning. Fix: `{...{ fetchpriority: 'high' }}` or `{...(cond ? { fetchpriority: 'high' } : {})}`. The spread bypasses TS's excess-property check and React renders the lowercase DOM attribute.
+- **`lucide-react` v1 removed all brand icons.** `Instagram`, `Youtube`, `Facebook`, `Twitter`, `Github`, `Linkedin` are gone. Use generic alternatives (`Mail`, `ExternalLink`, `Music`, `Play`, `Cloud`, `Disc3`) or inline SVGs. Symptom: `Module '"lucide-react"' has no exported member 'Instagram'` — this is `tsc`, not a runtime crash.
+- **`@axe-core/cli` cannot find Brave's Chromium binary** on macOS (`chromedriver` mismatch). Two workarounds: (1) `--chromedriver-path=/Applications/Brave Browser.app/Contents/MacOS/Brave Browser`, (2) use Lighthouse Accessibility (runs axe-core rules internally) instead.
+- **Lighthouse numbers from a Vite dev server are noise.** Dev server = unbundled modules, no minification, no compression, HMR sockets open. Run `pnpm build && pnpm preview`, audit `http://localhost:4173` in Brave Incognito. Dev-server LCP of 100s means "dev server," not "page is slow."
+- **`@theme` merged into the existing `@theme inline` block fails silently.** Tailwind v4 accepts one `@theme` per stylesheet; a second one is dropped. Symptom: tokens in the second block never appear in `getComputedStyle` even though the source is correct. Fix: merge into the existing block.
+- **`Container` with `w-(--container-max)` forces 1280px overflow on mobile.** `w-` sets `width`, not `max-width`. Must be `w-full max-w-(--container-max)` so the container shrinks below the max. Symptom: `document.documentElement.scrollWidth > window.innerWidth` at mobile widths; `Container`'s `getBoundingClientRect().width` is exactly 1280 regardless of viewport.
+- **`document.documentElement.scrollWidth === window.innerWidth` is the correct overflow check**, not `.scrollWidth === 0` or `overflow === hidden` on `body`. Run at 320/375/768/1024/1280/1440/1920 with DevTools device emulation off and on.
+- **`details` + `summary` chevron rotation** uses `group/nav` + `group-open/nav:rotate-180`. The `[open]` pseudo-class on `<details>` is what the `group-open` variant matches. Don't try to use `peer` or React state for this — native CSS is the right pattern.
+- **Image priority trade-off.** "Eager + `fetchpriority='high'` on the first N tiles" improves LCP but competes with the browser's own heuristics. On `/art` with 14 items, eager-loading the first 6 is the practical ceiling — beyond that, downloads contend for bandwidth and start delaying the LCP image. On `/shop` with 3 items, all 3 eager is fine. Don't eager everything.
+- **`<audio>` autoplay is blocked without user gesture.** The tracklist preview pattern sets `audioRef.current.src` and calls `.play()` inside a click handler — user gesture present, playback succeeds. If you ever move play() into an effect, it'll be blocked and the `catch` swallows it silently. Symptom: track highlights but no sound.
+- **`IntersectionObserver` in `useInView` with `once: true` unobserves after first hit.** That's the memory-safe default. If a future reveal needs to re-trigger (e.g. animate in/out), pass `once: false` — but that leaks an observer per cycle unless the component unmounts.
+- **`prefers-reduced-motion` kill switch must be a global `!important` block**, not per-component. `*{animation-duration: 0.01ms !important}` at the end of `index.css` is the correct pattern; individual `.reveal`, `.page-fade`, etc. don't need their own media queries once the global block exists (but keeping both is harmless and clearer).
+
+## Compromised credentials (flag for rotation before Phase 4 launch)
+
+- **Railway `POSTGRES_PASSWORD`** — leaked in chat during Block 3.12 verification (prod DB user `postgres`, host `tokaido.proxy.rlwy.net`). Rotate via Railway → Postgres → Variables → `POSTGRES_PASSWORD`. Railway updates `DATABASE_URL` for `duhartist-api` automatically; verify `CORS_ORIGINS` and `STRIPE_*` on `duhartist-api` after restart.
+- **No Stripe or Resend keys were leaked** — referenced by name only. If any `sk_test_`, `whsec_`, or `re_` value ever appears in a screenshot or paste, rotate via the provider's dashboard and update Railway env vars.

@@ -9,6 +9,7 @@ import {
 import { useSubmitContactMessage } from '@/lib/queries/contact';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { Container } from '@/components/layout/Container';
 
 const inputClass =
   'flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 md:text-sm';
@@ -46,9 +47,9 @@ export default function Contact() {
   const isSubmitting = submit.isPending;
 
   return (
-    <div className="max-w-2xl mx-auto px-6 py-24">
-      <h1 className="text-3xl font-semibold tracking-tight mb-2">Contact</h1>
-      <p className="text-muted-foreground mb-8">
+    <Container size="narrow" className="py-section">
+      <h1 className="type-h1 mb-2">Contact</h1>
+      <p className="type-body-lg mb-8 text-muted-foreground">
         Questions about a piece, a commission, or a release? Send a note.
       </p>
       <form onSubmit={onSubmit} className="space-y-4">
@@ -59,9 +60,13 @@ export default function Contact() {
             className={inputClass}
             {...form.register('name')}
             disabled={isSubmitting}
+            aria-invalid={!!errors.name}
+            aria-describedby={errors.name ? 'name-error' : undefined}
           />
           {errors.name && (
-            <p className="text-sm text-destructive">{errors.name.message}</p>
+            <p id="name-error" className="type-caption text-destructive">
+              {errors.name.message}
+            </p>
           )}
         </div>
 
@@ -74,9 +79,13 @@ export default function Contact() {
             className={inputClass}
             {...form.register('email')}
             disabled={isSubmitting}
+            aria-invalid={!!errors.name}
+            aria-describedby={errors.name ? 'email-error' : undefined}
           />
-          {errors.email && (
-            <p className="text-sm text-destructive">{errors.email.message}</p>
+          {errors.name && (
+            <p id="email-error" className="type-caption text-destructive">
+              {errors.name.message}
+            </p>
           )}
         </div>
 
@@ -87,9 +96,13 @@ export default function Contact() {
             className={inputClass}
             {...form.register('subject')}
             disabled={isSubmitting}
+            aria-invalid={!!errors.name}
+            aria-describedby={errors.name ? 'subject-error' : undefined}
           />
-          {errors.subject && (
-            <p className="text-sm text-destructive">{errors.subject.message}</p>
+          {errors.name && (
+            <p id="subject-error" className="type-caption text-destructive">
+              {errors.name.message}
+            </p>
           )}
         </div>
 
@@ -100,9 +113,13 @@ export default function Contact() {
             className={textareaClass}
             {...form.register('message')}
             disabled={isSubmitting}
+            aria-invalid={!!errors.name}
+            aria-describedby={errors.name ? 'message-error' : undefined}
           />
-          {errors.message && (
-            <p className="text-sm text-destructive">{errors.message.message}</p>
+          {errors.name && (
+            <p id="message-error" className="type-caption text-destructive">
+              {errors.name.message}
+            </p>
           )}
         </div>
 
@@ -110,6 +127,17 @@ export default function Contact() {
           {isSubmitting ? 'Sending…' : 'Send message'}
         </Button>
       </form>
-    </div>
+
+      <p className="type-body mt-8 text-muted-foreground">
+        Or email directly at{' '}
+        <a
+          href="mailto:hello@duhartist.com"
+          className="underline hover:text-foreground"
+        >
+          hello@duhartist.com
+        </a>
+        .
+      </p>
+    </Container>
   );
 }

@@ -1,52 +1,111 @@
-import { Link } from 'react-router-dom';
-import { useArtworks } from '@/lib/queries/artworks';
+import { useMemo } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useArtworksInfinite } from '@/lib/queries/artworks-infinite';
+import { cloudinaryGrid } from '@/lib/cloudinary';
+import { Container } from '@/components/layout/Container';
+import { FilterButtons } from '@/components/home/FilterButtons';
+import { COLLECTIONS, type CollectionSlug } from '@/lib/collections';
+import { RevealImage } from '@/components/motion/RevealImage';
+
+const FILTER_OPTIONS = COLLECTIONS.map((c) => ({
+  value: c.value,
+  label: c.label,
+}));
 
 export default function Art() {
-  const { data, isLoading, error } = useArtworks({ page: 1, limit: 50 });
+  const [params, setParams] = useSearchParams();
+  const paramCollection = params.get('collection');
+  const activeCollection: CollectionSlug =
+    (COLLECTIONS.find((c) => c.value === paramCollection)?.value) ?? 'pin-ups';
+
+  const {
+    data,
+    isLoading,
+    error,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useArtworksInfinite({ collectionSlug: activeCollection });
+
+  const artworks = useMemo(
+    () => data?.pages.flatMap((p) => p.items) ?? [],
+    [data],
+  );
+
+  const activeLabel =
+    COLLECTIONS.find((c) => c.value === activeCollection)?.label ?? 'Pin-ups';
+
+  const onChange = (v: string | null) => {
+    if (v) setParams({ collection: v });
+  };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-12">
-      <h1 className="mb-8 text-3xl font-semibold">Art</h1>
+    <Container size="wide" className="py-section">
+      <h1 className="type-h2">DuhGallery</h1>
+      <p className="type-caption mb-4 text-muted-foreground">{activeLabel}</p>
 
-      {isLoading && <p className="text-muted-foreground">Loading…</p>}
+      <div className="mb-8">
+        <FilterButtons
+          options={FILTER_OPTIONS}
+          value={activeCollection}
+          onChange={onChange}
+          aria-label="Filter art by collection"
+        />
+      </div>
+
+      {isLoading && <p className="type-body text-muted-foreground">Loading…</p>}
+
       {error && (
-        <p className="text-destructive">
+        <p className="type-body text-destructive">
           Error loading artworks. Please try again.
         </p>
       )}
 
-      {data && data.items.length === 0 && (
-        <p className="text-muted-foreground">No artworks yet. Check back soon.</p>
+      {!isLoading && !error && artworks.length === 0 && (
+        <p className="type-body text-muted-foreground">
+          No artworks in this collection yet.
+        </p>
       )}
 
-      {data && data.items.length > 0 && (
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {data.items.map((a) => (
-            <Link
-              key={a.id}
-              to={`/art/${a.slug}`}
-              className="group block overflow-hidden rounded-lg border transition-shadow hover:shadow-lg"
-            >
-              <div className="aspect-square overflow-hidden bg-muted">
-                <img
-                  src={a.imageUrl}
-                  alt={a.title}
-                  className="h-full w-full object-cover transition-transform group-hover:scale-105"
-                />
-              </div>
-              <div className="p-4">
-                <h2 className="font-medium">{a.title}</h2>
+      {artworks.length > 0 && (
+        <>
+          <div className="columns-2 gap-4 sm:columns-3 xl:columns-3 [&>*]:mb-4 [&>*]:break-inside-avoid">
+            {artworks.map((a, i) => (
+              <Link key={a.id} to={`/art/${a.slug}`} className="block">
+                <div className="overflow-hidden bg-muted">
+                  <RevealImage
+                    src={cloudinaryGrid(a.imageUrl)}
+                    alt={a.title}
+                    loading={i < 6 ? 'eager' : 'lazy'}
+                    fetchpriority={i < 6 ? 'high' : undefined}
+                    className="h-auto w-full"
+                  />
+                </div>
+                <h3 className="type-h4 mt-1">{a.title}</h3>
                 {a.medium && (
-                  <p className="mt-1 text-sm text-muted-foreground">
+                  <p className="type-caption text-muted-foreground">
                     {a.medium}
                     {a.year && ` · ${a.year}`}
                   </p>
                 )}
-              </div>
-            </Link>
-          ))}
-        </div>
+              </Link>
+            ))}
+          </div>
+
+          {hasNextPage && (
+            <div className="mt-12 text-center">
+              <button
+                type="button"
+                onClick={() => fetchNextPage()}
+                disabled={isFetchingNextPage}
+                className="type-body rounded-md border border-border px-6 py-2 transition-colors hover:border-foreground/40 disabled:opacity-50"
+              >
+                {isFetchingNextPage ? 'Loading…' : 'Load more'}
+              </button>
+            </div>
+          )}
+        </>
       )}
-    </div>
+    </Container>
   );
 }

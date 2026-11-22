@@ -1,13 +1,36 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/inter";
 
 @custom-variant dark (&:is(.dark *));
 
-@theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Inter Variable', sans-serif;
+@theme static {
+    --font-sans: "Archivo", sans-serif;
+    --font-display: "DM Serif Display", serif;
+    --font-heading: var(--font-display);
+
+    /* Phase 4 (4.1) — Brand colors. PLACEHOLDER hex; replace before 4.2. */
+    --color-brand-ink: #1a1a1a;
+    --color-brand-paper: #faf7f2;
+    --color-brand-accent: #c8553d;
+    --color-brand-accent-foreground: #ffffff;
+    --color-brand-muted: #6b6560;
+    --color-brand-line: #e5e0d8;
+
+    /* Phase 4 (4.1) — Spacing stops */
+    --spacing-gutter: 1.5rem;
+    --spacing-section: 4rem;
+    --spacing-section-lg: 6rem;
+
+    /* Phase 4 (4.1) — Shadows */
+    --shadow-card: 0 1px 2px rgb(26 26 26 / 0.04), 0 4px 12px rgb(26 26 26 / 0.06);
+    --shadow-card-hover: 0 2px 4px rgb(26 26 26 / 0.06), 0 8px 24px rgb(26 26 26 / 0.10);
+    --shadow-drawer: -8px 0 32px rgb(26 26 26 / 0.12);
+
+    /* Phase 4 (4.1) — Layout primitives */
+    --sidebar-width: 14rem;
+    --container-max: 80rem;
+
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -46,6 +69,230 @@
     --radius-2xl: calc(var(--radius) * 1.8);
     --radius-3xl: calc(var(--radius) * 2.2);
     --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* ------------------------------------------------------------------ */
+/* Phase 4 (4.2) — Type scale                                         */
+/* Utility classes; apply via className on raw HTML elements.         */
+/* Sizes are fluid where the hero/large headings benefit from it.    */
+/* ------------------------------------------------------------------ */
+@layer utilities {
+  .type-display {
+    font-family: var(--font-heading);
+    font-weight: 400;              /* DM Serif Display has only 400 */
+    font-size: clamp(2.5rem, 6vw + 1rem, 4.5rem);  /* 40 → 72px */
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+  }
+  .type-h1 {
+    font-family: var(--font-heading);
+    font-weight: 400;
+    font-size: clamp(2rem, 4vw + 0.75rem, 3rem);    /* 32 → 48px */
+    line-height: 1.1;
+    letter-spacing: -0.015em;
+  }
+  .type-h2 {
+    font-family: var(--font-heading);
+    font-weight: 400;
+    font-size: clamp(1.5rem, 2.5vw + 0.5rem, 2.25rem); /* 24 → 36px */
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+  }
+  .type-h3 {
+    font-family: var(--font-heading);
+    font-weight: 400;
+    font-size: clamp(1.25rem, 1.5vw + 0.5rem, 1.625rem); /* 20 → 26px */
+    line-height: 1.25;
+  }
+  .type-h4 {
+    font-family: var(--font-heading);
+    font-weight: 500;
+    font-size: 1rem;         /* 15px */
+    line-height: 1.4;
+    letter-spacing: -0.005em;
+  }
+  .type-hero-text {
+    font-family: var(--font-sans);
+    font-weight: 400;
+    font-size: 1rem;               /* 16px */
+    line-height: 1.65;
+    color: #eaeaea;
+  }
+  .type-body {
+    font-family: var(--font-sans);
+    font-weight: 400;
+    font-size: 1rem;               /* 16px */
+    line-height: 1.65;
+  }
+  .type-body-lg {
+    font-family: var(--font-sans);
+    font-weight: 400;
+    font-size: 1.125rem;           /* 18px */
+    line-height: 1.6;
+  }
+  .type-caption {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    font-size: 0.65rem;            /* 12px */
+    line-height: 1.4;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.7;
+  }
+  /* Phase 4 (4.4) — Thin muted scrollbar for horizontal strips */
+  .overflow-x-auto::-webkit-scrollbar {
+    height: 6px;
+  }
+  .overflow-x-auto::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .overflow-x-auto::-webkit-scrollbar-thumb {
+    background: rgb(107 101 96 / 0.3);
+    border-radius: 3px;
+  }
+  .overflow-x-auto::-webkit-scrollbar-thumb:hover {
+    background: rgb(107 101 96 / 0.5);
+  }
+}
+/* ------------------------------------------------------------------ */
+/* Phase 4 (4.4) — Texture                                            */
+/* SVG feTurbulence noise overlay on body. Keeps background white,    */
+/* adds the "housed" paper feel. 0.03 opacity — visible at 100% zoom, */
+/* invisible in screenshots.                                          */
+/* ------------------------------------------------------------------ */
+body {
+  position: relative;
+}
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.03;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 200px 200px;
+}
+
+/* Phase 4 (4.4) — Hero gallery opacity */
+@layer utilities {
+  .hero-tile {
+    opacity: 0.88;
+    transition: opacity 200ms ease;
+  }
+  .hero-tile:hover {
+    opacity: 1;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Phase 4 (4.6) — Motion layer                                       */
+/* All animations gated by prefers-reduced-motion in one place.       */
+/* ------------------------------------------------------------------ */
+
+/* Page fade-in on mount. Applied via className="page-fade" on any page wrapper. */
+@keyframes page-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@layer utilities {
+  .page-fade {
+    animation: page-fade 180ms ease-out;
+  }
+}
+
+/* Image reveal on scroll — the IntersectionObserver adds `.is-visible`.
+   The image starts at opacity-0 translate-y-1; on view, both resolve. */
+@layer utilities {
+  .reveal {
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity 400ms ease-out, transform 400ms ease-out;
+    will-change: opacity, transform;
+  }
+  .reveal.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@layer utilities {
+  .reveal-fade {
+    opacity: 0;
+    transition: opacity 400ms ease-out;
+  }
+  .reveal-fade.is-visible {
+    opacity: 1;
+  }
+}
+
+/* Cart-badge bump — one-shot pulse when the count changes.
+   Apply `.bump` via key on the badge's className to restart the animation. */
+@keyframes badge-bump {
+  0%   { transform: scale(1); }
+  40%  { transform: scale(1.35); }
+  100% { transform: scale(1); }
+}
+@layer utilities {
+  .badge-bump {
+    animation: badge-bump 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+}
+
+/* Drawer slide-in. The drawer already mounts via conditional render; this
+   animates it in from the right edge. The overlay fades separately. */
+@keyframes drawer-in {
+  from { transform: translateX(100%); }
+  to   { transform: translateX(0); }
+}
+@keyframes overlay-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@layer utilities {
+  .drawer-enter {
+    animation: drawer-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .overlay-enter {
+    animation: overlay-in 180ms ease-out;
+  }
+}
+
+/* Hover effects only on pointer-fine devices. Every `hover:`-dependent
+   motion class in the app is gated here so touch users see no change. */
+@media (hover: hover) and (pointer: fine) {
+  @layer utilities {
+    .lift-on-hover {
+      transition: transform 200ms ease-out, box-shadow 200ms ease-out;
+    }
+    .lift-on-hover:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-card-hover);
+    }
+  }
+}
+
+/* Global reduced-motion kill switch. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .reveal {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .drawer-enter,
+  .overlay-enter,
+  .page-fade,
+  .badge-bump {
+    animation: none !important;
+  }
 }
 
 :root {

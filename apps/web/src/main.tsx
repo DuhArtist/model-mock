@@ -6,6 +6,11 @@ import { Toaster } from '@/components/ui/sonner';
 import { queryClient } from '@/lib/query-client';
 import App from './App';
 import './index.css';
+import '@fontsource/dm-serif-display/400.css';
+import '@fontsource/archivo/300.css'; 
+import '@fontsource/archivo/400.css'; 
+import '@fontsource/archivo/500.css'; 
+import '@fontsource/archivo/700.css'; 
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

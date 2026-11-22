@@ -19,14 +19,23 @@ export const artworkSchema = z.object({
   price: priceCentsSchema,
   sortOrder: z.number().int(),
   collectionId: z.string().nullable(),
+  collection: z
+    .object({
+      id: z.string(),
+      slug: z.string(),
+      title: z.string(),
+    })
+    .nullable()
+    .optional(),
   soundsLikeId: z.string().nullable(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
+
 export type Artwork = z.infer<typeof artworkSchema>;
 
 export const createArtworkSchema = artworkSchema
-  .omit({ id: true, createdAt: true, updatedAt: true })
+  .omit({ id: true, createdAt: true, updatedAt: true, collection: true })
   .extend({
     slug: z
       .string()
@@ -66,7 +75,9 @@ export type UpdateArtworkInput = z.infer<typeof updateArtworkSchema>;
 
 export const artworkListQuerySchema = paginationSchema.extend({
   collectionId: z.string().optional(),
+  collection: z.string().optional(),   // NEW — slug filter (client-facing)
   available: z.coerce.boolean().optional(),
   search: z.string().optional(),
 });
+
 export type ArtworkListQuery = z.infer<typeof artworkListQuerySchema>;
