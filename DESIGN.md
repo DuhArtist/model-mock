@@ -29,12 +29,6 @@ Companion to `CONVENTIONS.md`. This file documents the Phase 4 design system as 
 - **Brand hexes are placeholders** — see "Placeholders" below.
 - **Route-level code splitting:** all `pages/*` are `React.lazy`; `Shell`, `ProtectedRoute`, `AdminShell` are eager. `Suspense fallback={null}`.
 
-## Placeholders (must resolve before launch)
-
-- **Brand colors.** `#1a1a1a` / `#faf7f2` / `#c8553d` / `#6b6560` / `#e5e0d8` are structurally correct but not brand-final. Swap in `apps/web/src/index.css` `@theme static` block.
-- **Contrast note.** `#c8553d` on white is ~4.0:1 — fails WCAG AA for normal text (needs 4.5:1). Currently used only as a token; the cart badge was changed to `bg-foreground` in 4.8 to sidestep this. Any future `text-brand-accent` on a light background needs a darker accent or a size/boldness increase. Confirm at the brand pass.
-- **Hero background.** `/brand/hero-bg.png` (3300×5100 portrait, 12.67 MB source) is a placeholder image. WebP variants shipped in 4.8 (`hero-bg.webp` 1600w 232 KB, `hero-bg-800.webp` ~70 KB, `hero-bg-1200.webp` ~150 KB). **A real landscape hero source is TBD** — the current portrait image is cropped to fit the landscape hero band via `object-cover`. Do not swap without regenerating the srcset variants.
-
 ## Tokens
 
 Declared in `apps/web/src/index.css` under `@theme static`. Consumed as Tailwind utilities (`bg-brand-ink`, `p-gutter`, `max-w-(--container-max)`, `shadow-card`, etc.).
