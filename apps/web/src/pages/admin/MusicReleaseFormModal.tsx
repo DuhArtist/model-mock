@@ -21,9 +21,9 @@ import { useUploadFile } from '@/lib/queries/uploads';
 import { TrackSubForm, type TrackDraft } from './TrackSubForm';
 
 const inputClass =
-  'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
+  'flex h-10 w-full rounded-md border border-border bg-background px-3 py-2 type-body ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 const textareaClass =
-  'flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
+  'flex min-h-[80px] w-full rounded-md border border-border bg-background px-3 py-2 type-body ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 
 type ReleaseFormValues = Omit<CreateMusicReleaseInput, 'tracks'>;
 
@@ -246,8 +246,8 @@ export function MusicReleaseFormModal({ release, onClose }: Props) {
   if (isEdit && loadingDetail) {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-        <div className="rounded-lg bg-background p-6">
-          <p className="text-sm text-muted-foreground">Loading release…</p>
+        <div className="rounded-lg border border-border bg-background p-6">
+          <p className="type-body text-muted-foreground">Loading release…</p>
         </div>
       </div>
     );
@@ -259,36 +259,36 @@ export function MusicReleaseFormModal({ release, onClose }: Props) {
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-lg bg-background p-6 shadow-xl"
+        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-lg border border-border bg-background p-6 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="mb-4 text-xl font-semibold">
+        <h2 className="type-h3 mb-4">
           {isEdit ? 'Edit Release' : 'New Release'}
         </h2>
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="col-span-2">
-              <label className="mb-1 block text-sm font-medium">Title *</label>
+              <label className="type-caption mb-1 block">Title *</label>
               <input {...form.register('title')} className={inputClass} />
               {form.formState.errors.title && (
-                <p className="mt-1 text-sm text-destructive">
+                <p className="type-caption mt-1 text-destructive">
                   {form.formState.errors.title.message}
                 </p>
               )}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium">Slug *</label>
+              <label className="type-caption mb-1 block">Slug *</label>
               <input {...form.register('slug')} className={inputClass} />
               {form.formState.errors.slug && (
-                <p className="mt-1 text-sm text-destructive">
+                <p className="type-caption mt-1 text-destructive">
                   {form.formState.errors.slug.message}
                 </p>
               )}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium">Type *</label>
+              <label className="type-caption mb-1 block">Type *</label>
               <select {...form.register('type')} className={inputClass}>
                 <option value="SINGLE">Single</option>
                 <option value="EP">EP</option>
@@ -300,7 +300,7 @@ export function MusicReleaseFormModal({ release, onClose }: Props) {
             </div>
 
             <div className="col-span-2">
-              <label className="mb-1 block text-sm font-medium">Description</label>
+              <label className="type-caption mb-1 block">Description</label>
               <textarea
                 {...form.register('description')}
                 className={textareaClass}
@@ -309,33 +309,33 @@ export function MusicReleaseFormModal({ release, onClose }: Props) {
             </div>
 
             <div className="col-span-2">
-              <label className="mb-1 block text-sm font-medium">Cover Image *</label>
+              <label className="type-caption mb-1 block">Cover Image *</label>
               <input
                 type="file"
                 accept="image/*"
                 onChange={handleCoverUpload}
                 disabled={coverUploading}
-                className="block w-full text-sm"
+                className="block w-full type-body"
               />
               {coverUploading && (
-                <p className="mt-1 text-sm text-muted-foreground">Uploading…</p>
+                <p className="type-body mt-1 text-muted-foreground">Uploading…</p>
               )}
               {currentCover && (
                 <img
                   src={currentCover}
                   alt="Cover"
-                  className="mt-2 h-32 w-auto rounded border object-cover"
+                  className="mt-2 h-32 w-auto rounded border border-border object-cover"
                 />
               )}
               {form.formState.errors.coverImage && (
-                <p className="mt-1 text-sm text-destructive">
+                <p className="type-caption mt-1 text-destructive">
                   {form.formState.errors.coverImage.message}
                 </p>
               )}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium">Release Date *</label>
+              <label className="type-caption mb-1 block">Release Date *</label>
               <input
                 type="date"
                 value={form.watch('releaseDate')?.slice(0, 10) ?? ''}
@@ -350,7 +350,7 @@ export function MusicReleaseFormModal({ release, onClose }: Props) {
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium">Sort Order</label>
+              <label className="type-caption mb-1 block">Sort Order</label>
               <input
                 type="number"
                 {...form.register('sortOrder', {
@@ -361,7 +361,7 @@ export function MusicReleaseFormModal({ release, onClose }: Props) {
             </div>
 
             <div className="col-span-2">
-              <label className="mb-1 block text-sm font-medium">Streaming Links</label>
+              <label className="type-caption mb-1 block">Streaming Links</label>
               <div className="grid grid-cols-2 gap-2">
                 <input
                   {...form.register('spotifyUrl')}
@@ -392,22 +392,22 @@ export function MusicReleaseFormModal({ release, onClose }: Props) {
             </div>
           </div>
 
-          <div className="border-t pt-4">
+          <div className="border-t border-border pt-4">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-semibold">
+              <h3 className="type-caption">
                 Tracks ({trackDrafts.length})
               </h3>
               <button
                 type="button"
                 onClick={addTrack}
-                className="rounded border px-3 py-1 text-xs hover:bg-muted"
+                className="rounded border border-border px-3 py-1 type-caption hover:bg-muted"
               >
                 + Add Track
               </button>
             </div>
 
             {trackDrafts.length === 0 && (
-              <p className="text-sm text-muted-foreground">
+              <p className="type-body text-muted-foreground">
                 No tracks yet. Add at least one.
               </p>
             )}
@@ -430,14 +430,14 @@ export function MusicReleaseFormModal({ release, onClose }: Props) {
               type="button"
               onClick={onClose}
               disabled={isBusy}
-              className="rounded-md border px-4 py-2 text-sm hover:bg-muted disabled:opacity-50"
+              className="rounded-md border border-border px-4 py-2 type-body hover:bg-muted disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isBusy || !currentCover}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="rounded-md bg-primary px-4 py-2 type-body font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {saving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Release'}
             </button>

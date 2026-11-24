@@ -6,6 +6,7 @@ import {
   type OrderListQuery,
 } from '@duhartist/shared';
 import { prisma } from '../lib/prisma.js';
+import { reqParam } from '../middleware/req-param.js';
 import {
   requireAuth,
   requireAdmin,
@@ -63,7 +64,7 @@ router.get('/', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res
 router.get('/:id', requireAuth, requireAdmin, async (req, res, next) => {
   try {
     const order = await prisma.order.findUnique({
-      where: { id: req.params.id },
+      where: { id: reqParam(req, 'id') },
       include: {
         items: {
           include: {
@@ -90,13 +91,14 @@ router.get('/:id', requireAuth, requireAdmin, async (req, res, next) => {
  */
 router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
   try {
+    const id = reqParam(req, 'id');
     const parsed = orderUpdateSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid body', issues: parsed.error.issues });
       return;
     }
 
-    const existing = await prisma.order.findUnique({ where: { id: req.params.id } });
+    const existing = await prisma.order.findUnique({ where: { id } });
     if (!existing) {
       res.status(404).json({ error: 'Order not found' });
       return;
@@ -104,17 +106,17 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
 
     if (parsed.data.status && parsed.data.status !== existing.status) {
       const allowed = nextOrderStatuses(existing.status);
-      if (!allowed.includes(parsed.data.status as never)) {
+      if (!allowed.has(parsed.data.status)) {
         res.status(400).json({
           error: `Cannot transition from ${existing.status} to ${parsed.data.status}`,
-          allowedTransitions: allowed,
+          allowedTransitions: [...allowed],
         });
         return;
       }
     }
 
     const order = await prisma.order.update({
-      where: { id: req.params.id },
+      where: { id },
       data: parsed.data,
     });
 

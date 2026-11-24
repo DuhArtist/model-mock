@@ -14,13 +14,13 @@ export default function AdminOrderDetail() {
   const [notesDraft, setNotesDraft] = useState<string | null>(null);
 
   if (isLoading) {
-    return <div className="p-6 text-sm text-muted-foreground">Loading…</div>;
+    return <div className="p-6 type-body text-muted-foreground">Loading…</div>;
   }
   if (error || !data) {
     return (
       <div className="p-6">
-        <p className="text-sm text-destructive">Order not found.</p>
-        <Link to="/admin/orders" className="mt-4 inline-block text-sm underline">
+        <p className="type-body text-destructive">Order not found.</p>
+        <Link to="/admin/orders" className="mt-4 inline-block type-body underline">
           Back to orders
         </Link>
       </div>
@@ -28,7 +28,7 @@ export default function AdminOrderDetail() {
   }
 
   const order = data.order;
-  const allowedTransitions = nextOrderStatuses(order.status);
+  const allowedTransitions = [...nextOrderStatuses(order.status)];
   const notesValue = notesDraft ?? order.notes ?? '';
 
   const handleStatusChange = (next: OrderStatus) => {
@@ -56,33 +56,33 @@ export default function AdminOrderDetail() {
 
   return (
     <div className="p-6">
-      <Link to="/admin/orders" className="text-sm text-muted-foreground hover:text-foreground">
+      <Link to="/admin/orders" className="type-body text-muted-foreground hover:text-foreground">
         ← Orders
       </Link>
 
       <div className="mt-4 mb-6 flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">{order.orderNumber}</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="type-h1">{order.orderNumber}</h1>
+          <p className="type-body text-muted-foreground">
             Placed {order.createdAt.slice(0, 10)}
           </p>
         </div>
         <div className="text-right">
-          <div className="text-sm text-muted-foreground">Status</div>
-          <div className="text-lg font-medium">{order.status}</div>
+          <div className="type-caption text-muted-foreground">Status</div>
+          <div className="type-body font-medium">{order.status}</div>
         </div>
       </div>
 
       {allowedTransitions.length > 0 && (
-        <div className="mb-6 rounded-lg border bg-background p-4">
-          <h2 className="mb-2 text-sm font-medium">Update status</h2>
+        <div className="mb-6 rounded-lg border border-border bg-background p-4">
+          <h2 className="type-caption mb-2 text-muted-foreground">Update status</h2>
           <div className="flex flex-wrap gap-2">
             {allowedTransitions.map((next) => (
               <button
                 key={next}
                 onClick={() => handleStatusChange(next)}
                 disabled={update.isPending}
-                className="rounded border px-3 py-1 text-sm hover:bg-muted disabled:opacity-50"
+                className="rounded border border-border px-3 py-1 type-body hover:bg-muted disabled:opacity-50"
               >
                 Mark {next}
               </button>
@@ -93,21 +93,21 @@ export default function AdminOrderDetail() {
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
         <div className="md:col-span-2 space-y-6">
-          <section className="rounded-lg border bg-background">
-            <h2 className="border-b px-4 py-2 text-sm font-medium">Items</h2>
-            <table className="w-full text-left text-sm">
+          <section className="rounded-lg border border-border bg-background">
+            <h2 className="border-b border-border px-4 py-2 type-caption text-muted-foreground">Items</h2>
+            <table className="w-full text-left">
               <thead className="bg-muted/50">
                 <tr>
-                  <th className="px-4 py-2 font-medium">Product</th>
-                  <th className="px-4 py-2 font-medium">Variant</th>
-                  <th className="px-4 py-2 font-medium text-center">Qty</th>
-                  <th className="px-4 py-2 font-medium text-right">Price</th>
-                  <th className="px-4 py-2 font-medium text-right">Total</th>
+                  <th className="px-4 py-2 type-caption text-muted-foreground">Product</th>
+                  <th className="px-4 py-2 type-caption text-muted-foreground">Variant</th>
+                  <th className="px-4 py-2 type-caption text-muted-foreground text-center">Qty</th>
+                  <th className="px-4 py-2 type-caption text-muted-foreground text-right">Price</th>
+                  <th className="px-4 py-2 type-caption text-muted-foreground text-right">Total</th>
                 </tr>
               </thead>
               <tbody>
                 {order.items.map((item) => (
-                  <tr key={item.id} className="border-t">
+                  <tr key={item.id} className="border-t border-border">
                     <td className="px-4 py-2">
                       <div className="flex items-center gap-2">
                         {item.product.images[0] && (
@@ -117,24 +117,24 @@ export default function AdminOrderDetail() {
                             className="h-10 w-10 rounded object-cover"
                           />
                         )}
-                        <span className="font-medium">{item.product.name}</span>
+                        <span className="type-body font-medium">{item.product.name}</span>
                       </div>
                     </td>
-                    <td className="px-4 py-2 text-muted-foreground">
+                    <td className="px-4 py-2 type-body text-muted-foreground">
                       {[item.variant.size, item.variant.color].filter(Boolean).join(' · ') || 'One size'}
                     </td>
-                    <td className="px-4 py-2 text-center">{item.quantity}</td>
-                    <td className="px-4 py-2 text-right">
+                    <td className="px-4 py-2 type-body text-center">{item.quantity}</td>
+                    <td className="px-4 py-2 type-body text-right">
                       ${(item.priceAtPurchase / 100).toFixed(2)}
                     </td>
-                    <td className="px-4 py-2 text-right font-medium">
+                    <td className="px-4 py-2 type-body text-right font-medium">
                       ${((item.priceAtPurchase * item.quantity) / 100).toFixed(2)}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <div className="border-t px-4 py-3 text-sm">
+            <div className="border-t border-border px-4 py-3 type-body">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Subtotal</span>
                 <span>${(order.subtotalCents / 100).toFixed(2)}</span>
@@ -149,27 +149,27 @@ export default function AdminOrderDetail() {
                 <span className="text-muted-foreground">Tax</span>
                 <span>${(order.taxCents / 100).toFixed(2)}</span>
               </div>
-              <div className="flex justify-between border-t pt-2 font-medium">
+              <div className="flex justify-between border-t border-border pt-2 font-medium">
                 <span>Total</span>
                 <span>${(order.totalCents / 100).toFixed(2)}</span>
               </div>
             </div>
           </section>
 
-          <section className="rounded-lg border bg-background p-4">
-            <h2 className="mb-2 text-sm font-medium">Notes</h2>
+          <section className="rounded-lg border border-border bg-background p-4">
+            <h2 className="type-caption mb-2 text-muted-foreground">Notes</h2>
             <textarea
               value={notesValue}
               onChange={(e) => setNotesDraft(e.target.value)}
               rows={3}
               placeholder="Internal notes…"
-              className="w-full rounded border border-input bg-background px-3 py-2 text-sm"
+              className="w-full rounded border border-border bg-background px-3 py-2 type-body"
             />
             <div className="mt-2 flex justify-end">
               <button
                 onClick={handleSaveNotes}
                 disabled={update.isPending || notesDraft === null}
-                className="rounded-md border px-3 py-1 text-sm hover:bg-muted disabled:opacity-50"
+                className="rounded-md border border-border px-3 py-1 type-body hover:bg-muted disabled:opacity-50"
               >
                 Save notes
               </button>
@@ -178,15 +178,15 @@ export default function AdminOrderDetail() {
         </div>
 
         <aside className="space-y-4">
-          <section className="rounded-lg border bg-background p-4">
-            <h2 className="mb-2 text-sm font-medium">Customer</h2>
-            <p className="text-sm font-medium">{order.customerName}</p>
-            <p className="text-sm text-muted-foreground">{order.email}</p>
+          <section className="rounded-lg border border-border bg-background p-4">
+            <h2 className="type-caption mb-2 text-muted-foreground">Customer</h2>
+            <p className="type-body font-medium">{order.customerName}</p>
+            <p className="type-body text-muted-foreground">{order.email}</p>
           </section>
 
-          <section className="rounded-lg border bg-background p-4">
-            <h2 className="mb-2 text-sm font-medium">Ship to</h2>
-            <address className="text-sm not-italic">
+          <section className="rounded-lg border border-border bg-background p-4">
+            <h2 className="type-caption mb-2 text-muted-foreground">Ship to</h2>
+            <address className="type-body not-italic">
               {order.shippingAddress.line1}<br />
               {order.shippingAddress.line2 && (
                 <>
@@ -199,15 +199,15 @@ export default function AdminOrderDetail() {
           </section>
 
           {(order.stripeSessionId || order.stripePaymentId) && (
-            <section className="rounded-lg border bg-background p-4 text-xs">
-              <h2 className="mb-2 text-sm font-medium">Stripe</h2>
+            <section className="rounded-lg border border-border bg-background p-4">
+              <h2 className="type-caption mb-2 text-muted-foreground">Stripe</h2>
               {order.stripeSessionId && (
-                <p className="mb-1 break-all text-muted-foreground">
+                <p className="mb-1 break-all type-caption text-muted-foreground">
                   <span className="font-mono">{order.stripeSessionId}</span>
                 </p>
               )}
               {order.stripePaymentId && (
-                <p className="break-all text-muted-foreground">
+                <p className="break-all type-caption text-muted-foreground">
                   <span className="font-mono">{order.stripePaymentId}</span>
                 </p>
               )}

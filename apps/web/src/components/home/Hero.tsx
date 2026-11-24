@@ -24,8 +24,9 @@ export function Hero({ artworks }: HeroProps) {
         width={1600}
         height={2473}
         loading="eager"
+        rel="preload"
         {...{ fetchpriority: 'high' }}
-        className="absolute inset-0 h-full w-full  object-cover"
+        className="absolute inset-0 h-full w-full object-top center  object-cover"
       />
       <Container size="default" className="relative">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-2 md:items-center">

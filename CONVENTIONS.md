@@ -432,9 +432,11 @@ No history lessons. No tangents. Focus on the current block.
 - **Hero source is portrait (3300×5100), not landscape.** `hero-bg.png` is a 12.67 MB portrait export; the hero band is landscape and crops it via `object-cover`. WebP at 1600w is 232 KB; `srcSet` variants are 800w (~70 KB) and 1200w (~150 KB). `<img>` uses `width={1600} height={2473}` (source ratio, not rendered box) and `sizes="(max-width: 768px) 100vw, 50vw"`. Long-term: real landscape hero source (Phase 5 or later). Do not swap hero art without re-running the srcset generation.
 - **Logo SVGs were 143 KB each.** `logo-wordmark-white.svg` / `logo-wordmark-black.svg` were oversized; SVGO pass + explicit `width`/`height` on the `<img>` refs. If a future logo export is large again, check for base64-embedded raster (`<image href="data:image/png;base64,` — needs real vector export, SVGO won't help) vs real paths (SVGO it).
 - **Route-level code splitting uses `React.lazy` + `Suspense fallback={null}`.** All `pages/*` are lazy; `Shell`, `ProtectedRoute`, `AdminShell` stay eager. Named-export admin pages need the `.then(m => ({ default: m.X }))` shim — `React.lazy` requires a `default` export. If you get `Element type is invalid` on `/admin/artworks` or `/admin/music`, the shim is missing.
-
-## Compromised credentials (rotate before Phase 5.0)
-
-- **Railway `POSTGRES_PASSWORD`** — leaked in chat during Block 3.12 verification. **ROTATED in 4.10.** Confirm `.env` untracked.
-- **Full `apps/api/.env` contents pasted in 4.10 chat** — DB password, `ADMIN_PASSWORD`, `JWT_SECRET`, Cloudinary API key/secret, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY` were all visible. **Phase 5.0 must rotate all of these.** If `.env` was ever committed, `git rm --cached apps/api/.env` + add to `.gitignore` first.
-- **No Stripe or Resend keys were leaked outside the 4.10 `.env` paste** — referenced by name only otherwise.
+- psql URL syntax — psql "$postgresql://..." fails because $ triggers variable expansion. Correct: psql 'postgresql://...' (single-quoted) or export DATABASE_PUBLIC_URL='...' then psql "$DATABASE_PUBLIC_URL".
+- Railway variable changes are staged, not live — you must click Deploy in the pending-changes banner. Redeploying code or restarting the service does not apply variable edits.
+- Railway Postgres password rotation — use the Regenerate button on the Postgres service. Manually editing POSTGRES_PASSWORD / PGPASSWORD desyncs the variable from the DB. If already desynced, reset via Console (trust auth temporarily → ALTER USER → restore scram-sha-256).
+- users table columns — id, email, passwordHash, name, role, createdAt, updatedAt. The password field is passwordHash, not password. (Add to Auth contract section.)
+- ! in zsh double quotes — triggers history expansion. Use single quotes or a heredoc for passwords containing !.
+- tsx --eval compiles to CJS — no top-level await. Wrap in async function main() or use a temp file with tsx /tmp/file.ts.
+- .gitignore has .env listed 3× — dedupe in 5.3.
+- Never paste secrets in chat — the Postgres password ZmvEvGjshYdGKYkkVCbtnkkvzErnMRyc and the earlier .env were both leaked this way. When running psql, export the variable first and reference it — the value never appears in the transcript.

@@ -28,6 +28,7 @@ export function CartDrawer({ open, onClose }: Props) {
   const items = useCartStore((s) => s.items);
   const updateQuantity = useCartStore((s) => s.updateQuantity);
   const removeItem = useCartStore((s) => s.removeItem);
+  const removeUnavailable = useCartStore((s) => s.removeUnavailable);
   const itemCount = useCartStore(selectItemCount);
   const { data, isLoading } = useProducts({ limit: 100 });
 
@@ -171,10 +172,17 @@ export function CartDrawer({ open, onClose }: Props) {
           </ul>
 
           {missingCount > 0 && (
-            <p className="type-caption mt-4 text-destructive">
-              {missingCount} item{missingCount === 1 ? '' : 's'} in your cart are
-              no longer available.
-            </p>
+            <div className="mt-4 rounded border border-destructive/40 bg-destructive/5 p-3">
+              <p className="type-caption text-destructive">
+                {missingCount} item{missingCount === 1 ? '' : 's'} in your cart are no longer available.
+              </p>
+              <button
+                onClick={() => removeUnavailable(lines.map((l) => l.variantId))}
+                className="type-caption mt-2 rounded border border-destructive/40 px-3 py-1 text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Remove unavailable
+              </button>
+            </div>
           )}
         </div>
 

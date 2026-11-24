@@ -134,7 +134,7 @@ export default function Contact() {
           href="mailto:hello@duhartist.com"
           className="underline hover:text-foreground"
         >
-          hello@duhartist.com
+          iamduhartist@pm.me
         </a>
         .
       </p>

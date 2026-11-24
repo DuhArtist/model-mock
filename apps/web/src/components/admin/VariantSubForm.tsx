@@ -1,5 +1,5 @@
 const inputClass =
-  'flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+  'flex h-9 w-full rounded-md border border-border bg-background px-3 py-1 type-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
 export type VariantDraft = {
   key: string;
@@ -26,15 +26,15 @@ export function VariantSubForm({ variant, index, onChange, onRemove }: Props) {
   }
 
   return (
-    <div className="rounded-md border bg-muted/30 p-3">
+    <div className="rounded-md border border-border bg-muted/30 p-3">
       <div className="mb-2 flex items-center justify-between">
-        <span className="text-xs font-medium text-muted-foreground">
+        <span className="type-caption text-muted-foreground">
           Variant {index + 1}
         </span>
         <button
           type="button"
           onClick={onRemove}
-          className="text-xs text-destructive hover:underline"
+          className="type-caption text-destructive hover:underline"
         >
           Remove
         </button>
@@ -42,7 +42,7 @@ export function VariantSubForm({ variant, index, onChange, onRemove }: Props) {
 
       <div className="grid grid-cols-12 gap-2">
         <div className="col-span-3">
-          <label className="mb-1 block text-xs font-medium">SKU *</label>
+          <label className="type-caption mb-1 block">SKU *</label>
           <input
             value={variant.sku}
             onChange={(e) => update('sku', e.target.value)}
@@ -51,7 +51,7 @@ export function VariantSubForm({ variant, index, onChange, onRemove }: Props) {
         </div>
 
         <div className="col-span-2">
-          <label className="mb-1 block text-xs font-medium">Size</label>
+          <label className="type-caption mb-1 block">Size</label>
           <input
             value={variant.size ?? ''}
             onChange={(e) => update('size', e.target.value || null)}
@@ -61,7 +61,7 @@ export function VariantSubForm({ variant, index, onChange, onRemove }: Props) {
         </div>
 
         <div className="col-span-2">
-          <label className="mb-1 block text-xs font-medium">Color</label>
+          <label className="type-caption mb-1 block">Color</label>
           <input
             value={variant.color ?? ''}
             onChange={(e) => update('color', e.target.value || null)}
@@ -71,7 +71,7 @@ export function VariantSubForm({ variant, index, onChange, onRemove }: Props) {
         </div>
 
         <div className="col-span-2">
-          <label className="mb-1 block text-xs font-medium">Price (USD)</label>
+          <label className="type-caption mb-1 block">Price (USD)</label>
           <input
             type="number"
             step="0.01"
@@ -84,7 +84,7 @@ export function VariantSubForm({ variant, index, onChange, onRemove }: Props) {
         </div>
 
         <div className="col-span-2">
-          <label className="mb-1 block text-xs font-medium">Inventory</label>
+          <label className="type-caption mb-1 block">Inventory</label>
           <input
             type="number"
             min={0}
@@ -95,7 +95,7 @@ export function VariantSubForm({ variant, index, onChange, onRemove }: Props) {
         </div>
 
         <div className="col-span-1 flex items-end">
-          <label className="flex items-center gap-1 text-xs">
+          <label className="flex items-center gap-1 type-caption">
             <input
               type="checkbox"
               checked={variant.active}

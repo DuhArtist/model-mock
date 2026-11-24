@@ -36,8 +36,8 @@ export function HomeMusicStrip() {
     <section className="border-b border-border py-section">
       <Container size="default">
         <div className="mb-8">
-          <p className="type-caption mb-2 text-muted-foreground">Sound</p>
           <h2 className="type-h3">Music</h2>
+          <p className="type-caption mb-2 text-muted-foreground">The Latest in DuhArtist Sound</p>
         </div>
 
         {latestRelease && (

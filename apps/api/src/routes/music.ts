@@ -8,33 +8,15 @@ import {
   type MusicListQuery,
 } from '@duhartist/shared';
 import { prisma } from '../lib/prisma.js';
-import { verifyToken } from '../lib/auth.js';
 import {
   requireAuth,
   requireAdmin,
+  optionalAuth,
+  isAdmin,
   type AuthenticatedRequest,
 } from '../middleware/auth.js';
 
 const router = Router();
-
-function optionalAuth(
-  req: AuthenticatedRequest,
-  _res: Response,
-  next: NextFunction,
-) {
-  const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) return next();
-  try {
-    req.user = verifyToken(header.slice('Bearer '.length));
-  } catch {
-    // invalid/expired token on a public read → treat as anonymous
-  }
-  next();
-}
-
-function isAdmin(req: AuthenticatedRequest): boolean {
-  return req.user?.role === 'ADMIN';
-}
 
 function isP2002(err: unknown): err is { code: 'P2002'; meta?: { target?: string[] } } {
   return (

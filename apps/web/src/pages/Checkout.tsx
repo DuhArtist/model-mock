@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import { useCartStore, selectItemCount } from '@/stores/cart.store';
 import { useProducts } from '@/lib/queries/products';
-import { useCreateCheckoutSession } from '@/lib/queries/checkout';
+import { useCreateCheckoutSession, useCheckoutConfig } from '@/lib/queries/checkout';
 
 // Form shape: email + name + 5 address fields + optional notes.
 // Reuses the CheckoutRequest's shippingAddress contract.
@@ -28,6 +28,7 @@ export default function Checkout() {
   const itemCount = useCartStore(selectItemCount);
   const { data: productsData, isLoading: productsLoading } = useProducts({ limit: 100 });
   const { mutate: createSession, isPending } = useCreateCheckoutSession();
+  const { data: checkoutConfig } = useCheckoutConfig();
 
   const {
     register,
@@ -57,7 +58,12 @@ export default function Checkout() {
     (sum, l) => sum + l.unitPriceCents * l.quantity,
     0,
   );
-  const shippingCents = subtotalCents >= 7500 ? 0 : 600;
+  const shippingCents = checkoutConfig
+  ? subtotalCents >= checkoutConfig.freeShippingThresholdCents
+    ? 0
+    : checkoutConfig.flatShippingCents
+  : 0;
+
   const totalCents = subtotalCents + shippingCents;
 
   // Redirect to shop if cart is empty (and products have loaded).
@@ -70,6 +76,13 @@ export default function Checkout() {
   const onSubmit = (values: FormValues) => {
     if (items.length === 0) {
       toast.error('Your cart is empty.');
+      return;
+    }
+    // Guard: if any cart line failed to resolve against the product list, the
+    // checkout route would 400 with "Variant X not found". Catch it here so the
+    // user gets a clear message instead of a generic error toast.
+    if (lines.length !== items.length) {
+      toast.error('Some items in your cart are no longer available. Open your cart to remove them.');
       return;
     }
     createSession(
@@ -205,10 +218,10 @@ export default function Checkout() {
 
           <button
             type="submit"
-            disabled={isPending}
+            disabled={isPending || !checkoutConfig}
             className="w-full rounded bg-foreground py-3 text-sm font-medium text-background disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isPending ? 'Redirecting…' : `Pay $${(totalCents / 100).toFixed(2)}`}
+            {isPending ? 'Redirecting…' : checkoutConfig ? `Pay $${(totalCents / 100).toFixed(2)}` : 'Loading…'}
           </button>
 
           <p className="text-center text-xs text-muted-foreground">

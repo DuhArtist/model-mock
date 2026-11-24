@@ -16,6 +16,7 @@ interface CartState {
 
   /** Remove a line by variantId. No-op if absent. */
   removeItem: (variantId: string) => void;
+  removeUnavailable: (availableVariantIds: string[]) => void;
 
   /**
    * Set an absolute quantity for a line.
@@ -71,6 +72,14 @@ export const useCartStore = create<CartState>()(
         set((state) => ({
           items: state.items.filter((i) => i.variantId !== variantId),
         })),
+
+      removeUnavailable: (availableVariantIds) =>
+        set((state) => {
+          const available = new Set(availableVariantIds);
+          return {
+            items: state.items.filter((item) => available.has(item.variantId)),
+          };
+        }), 
 
       updateQuantity: (variantId, quantity) =>
         set((state) => {

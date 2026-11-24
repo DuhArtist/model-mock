@@ -27,6 +27,26 @@ export function requireAuth(
   }
 }
 
+export function optionalAuth(
+  req: AuthenticatedRequest,
+  _res: Response,
+  next: NextFunction,
+) {
+  const authHeader = req.headers.authorization
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    next()
+    return
+  }
+  try {
+    req.user = verifyToken(authHeader.slice('Bearer '.length))
+  } catch {
+    // Invalid/expired token on an optional route is treated as anonymous,
+    // not a 401 — the route's own filter decides what anonymous sees.
+    req.user = undefined
+  }
+  next()
+}
+
 export function requireAdmin(
   req: AuthenticatedRequest,
   res: Response,
@@ -39,4 +59,8 @@ export function requireAdmin(
     return res.status(403).json({ error: 'Admin access required' })
   }
   next()
+}
+
+export function isAdmin(req: AuthenticatedRequest): boolean {
+  return req.user?.role === 'ADMIN'
 }

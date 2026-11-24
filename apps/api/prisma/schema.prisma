@@ -290,12 +290,12 @@ model ContactMessage {
   subject   String?
   message   String
 
-  read      Boolean  @default(false)
+  readAt    DateTime?
   repliedAt DateTime?
 
   createdAt DateTime @default(now())
 
-  @@index([read])
+  @@index([readAt])
   @@index([createdAt])
   @@map("contact_messages")
 }

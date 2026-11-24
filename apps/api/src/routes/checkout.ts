@@ -8,6 +8,15 @@ const router = Router();
 const FLAT_SHIPPING_CENTS = 600;
 const FREE_SHIPPING_THRESHOLD_CENTS = 7500;
 
+/** GET /api/checkout/config — public shipping/pricing constants. */
+router.get('/config', (_req, res) => {
+  res.json({
+    flatShippingCents: FLAT_SHIPPING_CENTS,
+    freeShippingThresholdCents: FREE_SHIPPING_THRESHOLD_CENTS,
+    currency: 'usd',
+  });
+});
+
 /**
  * POST /api/checkout/create-session
  * Public. Server re-prices from variant IDs — never trusts client totals.

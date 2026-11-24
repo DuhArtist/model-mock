@@ -16,9 +16,9 @@ import { VariantSubForm, type VariantDraft } from './VariantSubForm';
 import { z } from 'zod';
 
 const inputClass =
-  'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex h-10 w-full rounded-md border border-border bg-background px-3 py-2 type-body ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50';
 const textareaClass =
-  'flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+  'flex min-h-[80px] w-full rounded-md border border-border bg-background px-3 py-2 type-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
 // Schema's input type (all fields optional after .default()) is what RHF manages.
 // The output type (defaults applied) is what goes to the API.
@@ -247,36 +247,36 @@ export function ProductFormModal({ product, onClose }: Props) {
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-lg bg-background p-6 shadow-xl"
+        className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-lg border border-border bg-background p-6 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="mb-4 text-xl font-semibold">
+        <h2 className="type-h3 mb-4">
           {isEdit ? 'Edit Product' : 'New Product'}
         </h2>
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="col-span-2">
-              <label className="mb-1 block text-sm font-medium">Name *</label>
+              <label className="type-caption mb-1 block">Name *</label>
               <input {...form.register('name')} className={inputClass} />
               {form.formState.errors.name && (
-                <p className="mt-1 text-sm text-destructive">
+                <p className="type-caption mt-1 text-destructive">
                   {form.formState.errors.name.message}
                 </p>
               )}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium">Slug *</label>
+              <label className="type-caption mb-1 block">Slug *</label>
               <input {...form.register('slug')} className={inputClass} />
               {form.formState.errors.slug && (
-                <p className="mt-1 text-sm text-destructive">
+                <p className="type-caption mt-1 text-destructive">
                   {form.formState.errors.slug.message}
                 </p>
               )}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium">Category *</label>
+              <label className="type-caption mb-1 block">Category *</label>
               <select {...form.register('category')} className={inputClass}>
                 {productCategorySchema.options.map((c) => (
                   <option key={c} value={c}>
@@ -287,7 +287,7 @@ export function ProductFormModal({ product, onClose }: Props) {
             </div>
 
             <div className="col-span-2">
-              <label className="mb-1 block text-sm font-medium">Description</label>
+              <label className="type-caption mb-1 block">Description</label>
               <textarea
                 {...form.register('description')}
                 className={textareaClass}
@@ -296,7 +296,7 @@ export function ProductFormModal({ product, onClose }: Props) {
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium">Base Price (USD) *</label>
+              <label className="type-caption mb-1 block">Base Price (USD) *</label>
               <input
                 type="number"
                 step="0.01"
@@ -308,14 +308,14 @@ export function ProductFormModal({ product, onClose }: Props) {
                 className={inputClass}
               />
               {form.formState.errors.basePrice && (
-                <p className="mt-1 text-sm text-destructive">
+                <p className="type-caption mt-1 text-destructive">
                   {form.formState.errors.basePrice.message}
                 </p>
               )}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium">Sort Order</label>
+              <label className="type-caption mb-1 block">Sort Order</label>
               <input
                 type="number"
                 {...form.register('sortOrder', {
@@ -332,23 +332,23 @@ export function ProductFormModal({ product, onClose }: Props) {
                 {...form.register('active')}
                 className="h-4 w-4"
               />
-              <label htmlFor="active" className="text-sm font-medium">
+              <label htmlFor="active" className="type-caption">
                 Active (visible on shop)
               </label>
             </div>
 
             <div className="col-span-2">
-              <label className="mb-1 block text-sm font-medium">Images</label>
+              <label className="type-caption mb-1 block">Images</label>
               <input
                 type="file"
                 accept="image/*"
                 multiple
                 onChange={handleImageUpload}
                 disabled={uploading}
-                className="block w-full text-sm"
+                className="block w-full type-body"
               />
               {uploading && (
-                <p className="mt-1 text-sm text-muted-foreground">Uploading…</p>
+                <p className="type-body mt-1 text-muted-foreground">Uploading…</p>
               )}
               {images.length > 0 && (
                 <div className="mt-3 grid grid-cols-4 gap-2">
@@ -357,12 +357,12 @@ export function ProductFormModal({ product, onClose }: Props) {
                       <img
                         src={url}
                         alt=""
-                        className="h-24 w-full rounded border object-cover"
+                        className="h-24 w-full rounded border border-border object-cover"
                       />
                       <button
                         type="button"
                         onClick={() => removeImage(url)}
-                        className="absolute right-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-xs text-white opacity-0 group-hover:opacity-100"
+                        className="absolute right-1 top-1 rounded bg-black/70 px-1.5 py-0.5 type-caption text-white opacity-0 group-hover:opacity-100"
                         aria-label="Remove image"
                       >
                         ×
@@ -374,22 +374,22 @@ export function ProductFormModal({ product, onClose }: Props) {
             </div>
           </div>
 
-          <div className="border-t pt-4">
+          <div className="border-t border-border pt-4">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-semibold">
+              <h3 className="type-caption">
                 Variants ({variantDrafts.length})
               </h3>
               <button
                 type="button"
                 onClick={addVariant}
-                className="rounded border px-3 py-1 text-xs hover:bg-muted"
+                className="rounded border border-border px-3 py-1 type-caption hover:bg-muted"
               >
                 + Add Variant
               </button>
             </div>
 
             {variantDrafts.length === 0 && (
-              <p className="text-sm text-muted-foreground">
+              <p className="type-body text-muted-foreground">
                 No variants yet. A product with no variants can't be added to cart.
               </p>
             )}
@@ -412,14 +412,14 @@ export function ProductFormModal({ product, onClose }: Props) {
               type="button"
               onClick={onClose}
               disabled={isBusy}
-              className="rounded-md border px-4 py-2 text-sm hover:bg-muted disabled:opacity-50"
+              className="rounded-md border border-border px-4 py-2 type-body hover:bg-muted disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isBusy}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="rounded-md bg-primary px-4 py-2 type-body font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {saving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Product'}
             </button>

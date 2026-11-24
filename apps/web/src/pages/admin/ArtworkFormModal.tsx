@@ -10,12 +10,13 @@ import {
 } from '@duhartist/shared';
 import { useCreateArtwork, useUpdateArtwork } from '@/lib/queries/artworks';
 import { useUploadFile } from '@/lib/queries/uploads';
+import { useCollections } from '@/lib/queries/collections';
 
 // Reuse the shadcn styling strings without importing the buggy components.
 const inputClass =
-  'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
+  'flex h-10 w-full rounded-md border border-border bg-background px-3 py-2 type-body ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 const textareaClass =
-  'flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
+  'flex min-h-[80px] w-full rounded-md border border-border bg-background px-3 py-2 type-body ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 
 type Props = {
   artwork: Artwork | null; // null = create mode
@@ -59,6 +60,7 @@ function errorMessage(err: unknown, fallback: string): string {
 export function ArtworkFormModal({ artwork, onClose }: Props) {
   const isEdit = !!artwork;
   const create = useCreateArtwork();
+  const { data: collectionsData } = useCollections();
   const update = useUpdateArtwork(artwork?.id ?? '');
   const upload = useUploadFile();
   const [uploading, setUploading] = useState(false);
@@ -120,33 +122,33 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
         className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg bg-background p-6 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="mb-4 text-xl font-semibold">
+        <h2 className="type-h3 mb-4">
           {isEdit ? 'Edit Artwork' : 'New Artwork'}
         </h2>
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="col-span-2">
-              <label className="mb-1 block text-sm font-medium">Title *</label>
+              <label className="type-caption mb-1 block">Title *</label>
               <input {...form.register('title')} className={inputClass} />
               {form.formState.errors.title && (
-                <p className="mt-1 text-sm text-destructive">
+                <p className="type-caption mt-1 text-destructive">
                   {form.formState.errors.title.message}
                 </p>
               )}
             </div>
 
             <div className="col-span-2">
-              <label className="mb-1 block text-sm font-medium">Slug *</label>
+              <label className="type-caption mb-1 block">Slug *</label>
               <input {...form.register('slug')} className={inputClass} />
               {form.formState.errors.slug && (
-                <p className="mt-1 text-sm text-destructive">
+                <p className="type-caption mt-1 text-destructive">
                   {form.formState.errors.slug.message}
                 </p>
               )}
             </div>
 
             <div className="col-span-2">
-              <label className="mb-1 block text-sm font-medium">Description</label>
+              <label className="type-caption mb-1 block">Description</label>
               <textarea
                 {...form.register('description')}
                 className={textareaClass}
@@ -155,7 +157,7 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
             </div>
 
             <div className="col-span-2">
-              <label className="mb-1 block text-sm font-medium">Image *</label>
+              <label className="type-caption mb-1 block">Image *</label>
               <input
                 type="file"
                 accept="image/*"
@@ -172,14 +174,14 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
                 />
               )}
               {form.formState.errors.imageUrl && (
-                <p className="mt-1 text-sm text-destructive">
+                <p className="type-caption mt-1 text-destructive">
                   {form.formState.errors.imageUrl.message}
                 </p>
               )}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium">Dimensions</label>
+              <label className="type-caption mb-1 block">Dimensions</label>
               <input
                 {...form.register('dimensions')}
                 className={inputClass}
@@ -188,7 +190,7 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium">Medium</label>
+              <label className="type-caption mb-1 block">Medium</label>
               <input
                 {...form.register('medium')}
                 className={inputClass}
@@ -197,7 +199,7 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium">Year</label>
+              <label className="type-caption mb-1 block">Year</label>
               <input
                 type="number"
                 {...form.register('year', {
@@ -208,7 +210,7 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium">Price (USD)</label>
+              <label className="type-caption mb-1 block">Price (USD)</label>
               <input
                 type="number"
                 step="0.01"
@@ -220,8 +222,25 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
               />
             </div>
 
+            <div className="col-span-2">
+              <label className="type-caption mb-1 block">Collection</label>
+              <select
+                {...form.register('collectionId', {
+                  setValueAs: (v) => (v === '' ? null : v),
+                })}
+                className={inputClass}
+              >
+                <option value="">— None —</option>
+                {collectionsData?.collections.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div>
-              <label className="mb-1 block text-sm font-medium">Sort Order</label>
+              <label className="type-caption mb-1 block">Sort Order</label>
               <input
                 type="number"
                 {...form.register('sortOrder', {
@@ -238,7 +257,7 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
                 {...form.register('available')}
                 className="h-4 w-4"
               />
-              <label htmlFor="available" className="text-sm font-medium">
+              <label htmlFor="available" className="type-caption">
                 Available for sale
               </label>
             </div>
@@ -249,15 +268,14 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
               type="button"
               onClick={onClose}
               disabled={isSaving}
-              className="rounded-md border px-4 py-2 text-sm hover:bg-muted disabled:opacity-50"
+              className="rounded-md border px-4 py-2 type-body hover:bg-muted disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSaving || uploading || !currentImageUrl}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-            >
+              className="rounded-md bg-primary px-4 py-2 type-body font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"            >
               {isSaving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Artwork'}
             </button>
           </div>

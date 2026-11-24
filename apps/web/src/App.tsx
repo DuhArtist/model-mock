@@ -21,9 +21,11 @@ const AdminLogin       = lazy(() => import('@/pages/AdminLogin'));
 const AdminDashboard   = lazy(() => import('@/pages/AdminDashboard'));
 const AdminArtworks    = lazy(() => import('@/pages/admin/AdminArtworks').then(m => ({ default: m.AdminArtworks })));
 const AdminMusic       = lazy(() => import('@/pages/admin/AdminMusic').then(m => ({ default: m.AdminMusic })));
+const AdminCollections = lazy(() => import('@/pages/admin/AdminCollections').then(m => ({ default: m.AdminCollections })));
 const AdminOrders      = lazy(() => import('@/pages/admin/AdminOrders'));
 const AdminOrderDetail = lazy(() => import('@/pages/admin/AdminOrderDetail'));
 const AdminProducts    = lazy(() => import('@/pages/admin/AdminProducts'));
+const AdminMessages = lazy(() => import('@/pages/admin/AdminMessages').then(m => ({ default: m.AdminMessages })));
 
 function App() {
   return (
@@ -60,6 +62,8 @@ function App() {
         >
           <Route index element={<AdminDashboard />} />
           <Route path="artworks" element={<AdminArtworks />} />
+          <Route path="collections" element={<AdminCollections />} />
+          <Route path="messages" element={<AdminMessages />} />
           <Route path="music" element={<AdminMusic />} />
           <Route path="orders" element={<AdminOrders />} />
           <Route path="orders/:id" element={<AdminOrderDetail />} />

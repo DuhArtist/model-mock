@@ -3,12 +3,24 @@ import type { Request, Response } from 'express';
 import Stripe from 'stripe';
 import { stripe } from '../lib/stripe.js';
 import { prisma } from '../lib/prisma.js';
-import { sendOrderConfirmation } from '../lib/email/order-confirmation.js';
+import { sendOrderConfirmation, type SendableOrder } from '../lib/email/order-confirmation.js';
 import { alertOrderFailure } from '../lib/alerts.js';
 import { OrderStatus } from '../generated/prisma/client.js';
-import type { ShippingAddress, CartItem, Order } from '@duhartist/shared';
+import type { Prisma } from '../generated/prisma/client.js';
+import type { ShippingAddress, CartItem } from '@duhartist/shared';
 
 const router = Router();
+
+type OrderWithJoinedItems = Prisma.OrderGetPayload<{
+  include: {
+    items: {
+      include: {
+        product: { select: { id: true; name: true; slug: true; images: true } };
+        variant: { select: { id: true; sku: true; size: true; color: true } };
+      };
+    };
+  };
+}>;
 
 interface Payload {
   items: CartItem[];
@@ -153,6 +165,14 @@ router.post(
               })),
             },
           },
+          include: {
+            items: {
+              include: {
+                product: { select: { id: true, name: true, slug: true, images: true } },
+                variant: { select: { id: true, sku: true, size: true, color: true } },
+              },
+            },
+          },
         });
       });
 
@@ -163,7 +183,7 @@ router.post(
         console.error('Failed to delete pendingCheckout after order create:', err);
       });
 
-      void sendConfirmation(order, payload);
+      void sendConfirmation(order);
 
       res.json({ received: true, orderId: order.id });
     } catch (err) {
@@ -224,35 +244,27 @@ function isPrismaUniqueViolation(err: unknown): boolean {
   );
 }
 
-async function sendConfirmation(
-  order: { id: string; orderNumber: string },
-  payload: { email: string },
-): Promise<void> {
-  const createdOrder = await prisma.order.findUnique({
-    where: { id: order.id },
-    include: {
-      items: {
-        include: {
-          product: { select: { name: true } },
-          variant: { select: { size: true, color: true } },
-        },
-      },
-    },
-  });
-  if (!createdOrder) return;
+async function sendConfirmation(order: OrderWithJoinedItems): Promise<void> {
+  const { items: _items, ...orderRest } = order;
 
-  await sendOrderConfirmation({
-    order: createdOrder as unknown as Order,
-    items: createdOrder.items.map((item) => ({
+  const sendable: SendableOrder = {
+    order: {
+      ...orderRest,
+      shippingAddress: order.shippingAddress as SendableOrder['shippingAddress'],
+      createdAt: order.createdAt.toISOString(),
+      updatedAt: order.updatedAt.toISOString(),
+    },
+    items: order.items.map((item) => ({
       quantity: item.quantity,
       priceAtPurchase: item.priceAtPurchase,
       productName: item.product.name,
       variantLabel:
-        [item.variant.size, item.variant.color].filter(Boolean).join(' · ') ||
-        'One size',
+        [item.variant.size, item.variant.color].filter(Boolean).join(' · ') || 'One size',
     })),
-    shippingAddress: createdOrder.shippingAddress as ShippingAddress,
-  }).catch((err) => {
+    shippingAddress: order.shippingAddress as SendableOrder['shippingAddress'],
+  };
+
+  await sendOrderConfirmation(sendable).catch((err) => {
     console.error('Order confirmation email threw:', err);
   });
 }

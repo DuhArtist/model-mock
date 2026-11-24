@@ -48,12 +48,12 @@ export const orderStatusSchema = z.enum([
 export type OrderStatus = z.infer<typeof orderStatusSchema>;
 
 export const shippingAddressSchema = z.object({
-  line1: z.string(),
+  line1: z.string().min(1),
   line2: z.string().nullable().optional(),
-  city: z.string(),
-  state: z.string(),
-  zip: z.string(),
-  country: z.string(),
+  city: z.string().min(1),
+  state: z.string().min(2).max(2),
+  zip: z.string().min(5).max(10),
+  country: z.literal('US'),
 });
 export type ShippingAddress = z.infer<typeof shippingAddressSchema>;
 
@@ -206,20 +206,22 @@ export type OrderUpdate = z.infer<typeof orderUpdateSchema>;
  * compatibility but never a transition target and never a valid "from" state.
  * CANCELLED and REFUNDED are terminal.
  */
-export const ORDER_STATUS_TRANSITIONS: Record<
-  'PAID' | 'FULFILLED' | 'CANCELLED' | 'REFUNDED',
-  readonly ('PAID' | 'FULFILLED' | 'CANCELLED' | 'REFUNDED')[]
-> = {
-  PAID: ['FULFILLED', 'CANCELLED', 'REFUNDED'],
-  FULFILLED: ['REFUNDED'],
-  CANCELLED: [],
-  REFUNDED: [],
+const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, ReadonlySet<OrderStatus>> = {
+  PENDING: new Set(),
+  PAID: new Set(['FULFILLED', 'CANCELLED', 'REFUNDED']),
+  FULFILLED: new Set(['REFUNDED']),
+  CANCELLED: new Set(),
+  REFUNDED: new Set(),
 };
 
-/** Admin-facing list of valid next statuses given a current status. */
-export function nextOrderStatuses(
-  current: 'PENDING' | 'PAID' | 'FULFILLED' | 'CANCELLED' | 'REFUNDED',
-): readonly ('PAID' | 'FULFILLED' | 'CANCELLED' | 'REFUNDED')[] {
-  if (current === 'PENDING') return [];
+export const checkoutConfigSchema = z.object({
+  flatShippingCents: z.number().int().nonnegative(),
+  freeShippingThresholdCents: z.number().int().nonnegative(),
+  currency: z.literal('usd'),
+});
+export type CheckoutConfig = z.infer<typeof checkoutConfigSchema>;
+
+/** Admin-facing set of valid next statuses given a current status. */
+export function nextOrderStatuses(current: OrderStatus): ReadonlySet<OrderStatus> {
   return ORDER_STATUS_TRANSITIONS[current];
 }

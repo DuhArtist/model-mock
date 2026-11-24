@@ -11,9 +11,10 @@ type NavItem = {
 const navItems: NavItem[] = [
   { to: '/admin/orders', label: 'Orders' },
   { to: '/admin/artworks', label: 'Artworks' },
+  { to: '/admin/collections', label: 'Collections' },
   { to: '/admin/music', label: 'Music' },
   { to: '/admin/products', label: 'Shop' },
-  { to: '/admin/contact', label: 'Contact', disabled: true },
+  { to: '/admin/messages', label: 'Messages' },
 ];
 
 export function AdminShell() {
