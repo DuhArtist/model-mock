@@ -33,7 +33,7 @@ export const musicReleaseSchema = z.object({
   coverImage: z.string().url(),
   releaseDate: z.string().datetime(),
   type: releaseTypeSchema,
-  sortOrder: z.number().int(),
+  sortOrder: z.number().int().min(1),
   spotifyUrl: z.string().url().nullable(),
   appleMusicUrl: z.string().url().nullable(),
   bandcampUrl: z.string().url().nullable(),
@@ -46,17 +46,22 @@ export const musicReleaseSchema = z.object({
 });
 export type MusicRelease = z.infer<typeof musicReleaseSchema>;
 
-// Inline track creation: no id/releaseId/timestamps (Prisma fills them)
-export const createTrackSchema = trackSchema.omit({
-  id: true,
-  releaseId: true,
-  createdAt: true,
-  updatedAt: true,
-}).extend({
-  audioUrl: z.string().url().nullable().optional(),
-  lyrics: z.string().nullable().optional(),
-  credits: z.string().nullable().optional(),
-});
+const htmlStringSchema = z
+  .string()
+  .refine((v) => !/<script\b/i.test(v), 'HTML must not contain <script> tags');
+
+export const createTrackSchema = trackSchema
+  .omit({
+    id: true,
+    releaseId: true,
+    createdAt: true,
+    updatedAt: true,
+  })
+  .extend({
+    audioUrl: z.string().url().nullable().optional(),
+    lyrics: z.string().nullable().optional(),
+    credits: z.string().nullable().optional(),
+  });
 export type CreateTrackInput = z.infer<typeof createTrackSchema>;
 
 export const createMusicReleaseSchema = musicReleaseSchema
@@ -72,7 +77,7 @@ export const createMusicReleaseSchema = musicReleaseSchema
       .min(1)
       .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be kebab-case'),
     releaseDate: z.string().datetime(),
-    description: z.string().nullable().optional(),
+    description: htmlStringSchema.nullable().optional(),
     sortOrder: z.number().int().optional(),
     spotifyUrl: z.string().url().nullable().optional(),
     appleMusicUrl: z.string().url().nullable().optional(),
@@ -80,22 +85,23 @@ export const createMusicReleaseSchema = musicReleaseSchema
     youtubeUrl: z.string().url().nullable().optional(),
     soundcloudUrl: z.string().url().nullable().optional(),
     tracks: z.array(createTrackSchema).optional(),
+    visualCompanionIds: z.array(z.string()).optional(),
   });
 export type CreateMusicReleaseInput = z.infer<typeof createMusicReleaseSchema>;
 
-// Shape returned by GET /api/music-releases/by-slug/:slug — includes tracks + linked artworks.
 export const musicReleaseWithRelationsSchema = musicReleaseSchema
   .omit({ tracks: true })
   .extend({
     tracks: z.array(trackSchema),
-    artworks: z.array(
+    visualCompanions: z.array(
       z.object({
         id: z.string(),
         title: z.string(),
         slug: z.string(),
         imageUrl: z.string().url(),
       }),
-    ),
+    )
+    .optional(),
   });
 export type MusicReleaseWithRelations = z.infer<typeof musicReleaseWithRelationsSchema>;
 

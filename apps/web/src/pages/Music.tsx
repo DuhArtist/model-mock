@@ -6,6 +6,7 @@ import { ButtonLink } from '@/components/primitives/ButtonLink';
 import { FilterButtons } from '@/components/home/FilterButtons';
 import { HorizontalStrip } from '@/components/home/HorizontalStrip';
 import { RevealImage } from '@/components/motion/RevealImage';
+import { imagePriority } from '@/lib/imagePriority';
 
 type MusicType = 'SINGLE' | 'EP' | 'ALBUM' | 'MIXTAPE';
 const RELEASE_TYPES: MusicType[] = ['SINGLE', 'EP', 'ALBUM', 'MIXTAPE'];
@@ -100,7 +101,7 @@ export default function Music() {
         </>
       )}
 
-      <div className="mb-10">
+      <div className="mb-10 flex justify-center">
         <FilterButtons
           options={FILTER_OPTIONS}
           value={type}
@@ -132,17 +133,13 @@ export default function Music() {
             </span>
           </div>
           <HorizontalStrip>
-            {grouped[t]?.map((r) => (
-              <Link
-                key={r.id}
-                to={`/music/${r.slug}`}
-                className="group block w-[220px]"
-              >
+            {grouped[t]?.map((r, i) => (
+              <Link key={r.id} to={`/music/${r.slug}`} className="group block w-[220px]">
                 <div className="aspect-square overflow-hidden bg-muted">
                   <RevealImage
                     src={r.coverImage}
                     alt={r.title}
-                    loading="lazy"
+                    {...imagePriority(i)}
                     fadeOnly
                     className="h-full w-full object-cover"
                   />

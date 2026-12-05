@@ -9,16 +9,34 @@ export const productCategorySchema = z.enum([
 ]);
 export type ProductCategory = z.infer<typeof productCategorySchema>;
 
+// TipTap HTML — server-side sanity check to reject obvious XSS payloads.
+// Full sanitization happens at render time (DOMPurify).
+const htmlStringSchema = z
+  .string()
+  .refine((v) => !/<script\b/i.test(v), 'HTML must not contain <script> tags');
+
+// ============================================================
+// Product
+// ============================================================
+
 export const productSchema = z.object({
   id: z.string(),
   name: z.string(),
   slug: z.string(),
-  description: z.string().nullable(),
+  description: z.string().nullable(), // HTML
   category: productCategorySchema,
   basePrice: z.number().int().nonnegative(),
   images: z.array(z.string().url()),
   active: z.boolean(),
-  sortOrder: z.number().int(),
+  sortOrder: z.number().int().min(1), // 1 = latest
+
+  // Phase Polish additions
+  isFeatured: z.boolean(),
+  digitalFiles: z.array(z.string().url()),
+  inventoryCount: z.number().int().nonnegative().nullable(),
+  etsyUrl: z.string().url().nullable(),
+  gumroadUrl: z.string().url().nullable(),
+
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
@@ -37,6 +55,95 @@ export const productVariantSchema = z.object({
   updatedAt: z.string().datetime(),
 });
 export type ProductVariant = z.infer<typeof productVariantSchema>;
+
+export const productVariantCreateSchema = z.object({
+  sku: z.string().min(1),
+  size: z.string().nullable().optional(),
+  color: z.string().nullable().optional(),
+  price: z.number().int().nonnegative().nullable().optional(),
+  inventory: z.number().int().nonnegative().default(0),
+  active: z.boolean().default(true),
+});
+export type ProductVariantCreate = z.infer<typeof productVariantCreateSchema>;
+
+export const productVariantUpdateSchema = productVariantCreateSchema.partial();
+export type ProductVariantUpdate = z.infer<typeof productVariantUpdateSchema>;
+
+export const productWithVariantsSchema = productSchema.extend({
+  variants: z.array(productVariantSchema),
+});
+export type ProductWithVariants = z.infer<typeof productWithVariantsSchema>;
+
+// Shape returned by GET /api/products/by-slug/:slug — includes related products.
+export const productWithRelationsSchema = productWithVariantsSchema.extend({
+  relatedProducts: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        slug: z.string(),
+        basePrice: z.number().int(),
+        images: z.array(z.string().url()),
+      }),
+    )
+    .optional(),
+});
+export type ProductWithRelations = z.infer<typeof productWithRelationsSchema>;
+
+export const productCreateSchema = z.object({
+  name: z.string().min(1),
+  slug: z
+    .string()
+    .min(1)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase kebab-case'),
+  description: htmlStringSchema.nullable().optional(),
+  category: productCategorySchema,
+  basePrice: z.number().int().nonnegative(),
+  images: z.array(z.string().url()).default([]),
+  active: z.boolean().default(true),
+  sortOrder: z.number().int().optional(), // server computes on create
+
+  // Phase Polish additions
+  isFeatured: z.boolean().default(false),
+  digitalFiles: z.array(z.string().url()).default([]),
+  inventoryCount: z.number().int().nonnegative().nullable().optional(),
+  etsyUrl: z.string().url().nullable().optional(),
+  gumroadUrl: z.string().url().nullable().optional(),
+  relatedProductIds: z.array(z.string()).optional(),
+
+  // Variants — only meaningful for APPAREL / CANVAS / NOVELTY.
+  // Ignored by the server for DIGITAL (uses digitalFiles) and PRINT (uses inventoryCount).
+  variants: z.array(productVariantCreateSchema).default([]),
+});
+export type ProductCreate = z.infer<typeof productCreateSchema>;
+
+// Variants are managed through their own endpoints (see CONVENTIONS: tracks pattern).
+export const productUpdateSchema = productCreateSchema
+  .omit({ variants: true })
+  .partial();
+export type ProductUpdate = z.infer<typeof productUpdateSchema>;
+
+export const productListQuerySchema = z.object({
+  category: productCategorySchema.optional(),
+  active: z.coerce.boolean().optional(),
+  featured: z.coerce.boolean().optional(), // NEW — ?featured=true
+  search: z.string().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type ProductListQuery = z.infer<typeof productListQuerySchema>;
+
+export const productListResponseSchema = z.object({
+  products: z.array(productWithVariantsSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  limit: z.number().int(),
+});
+export type ProductListResponse = z.infer<typeof productListResponseSchema>;
+
+// ============================================================
+// Orders
+// ============================================================
 
 export const orderStatusSchema = z.enum([
   'PENDING',
@@ -62,8 +169,19 @@ export const orderItemSchema = z.object({
   quantity: z.number().int().positive(),
   priceAtPurchase: z.number().int().nonnegative(),
   orderId: z.string(),
-  variantId: z.string(),
-  productId: z.string(),
+  variantId: z.string().nullable(), // nullable — product/variant may be deleted
+  productId: z.string().nullable(),
+
+  // Phase Polish: snapshot preserves history even after product deletion
+  productSnapshot: z.object({
+    name: z.string(),
+    image: z.string().nullable(),
+    variantLabel: z.string().nullable(),
+    priceAtPurchase: z.number().int().nonnegative().optional(),
+    productId: z.string().optional(),
+    variantId: z.string().optional(),
+  }),
+
   createdAt: z.string().datetime(),
 });
 export type OrderItem = z.infer<typeof orderItemSchema>;
@@ -86,87 +204,26 @@ export const orderSchema = z.object({
   updatedAt: z.string().datetime(),
   items: z.array(orderItemSchema).optional(),
 });
-
 export type Order = z.infer<typeof orderSchema>;
 
-// ------------------------------------------------------------
-// Product — create / update / detail / list (Phase 3 additions)
-// ------------------------------------------------------------
-
-export const productVariantCreateSchema = z.object({
-  sku: z.string().min(1),
-  size: z.string().nullable().optional(),
-  color: z.string().nullable().optional(),
-  price: z.number().int().nonnegative().nullable().optional(),
-  inventory: z.number().int().nonnegative().default(0),
-  active: z.boolean().default(true),
-});
-export type ProductVariantCreate = z.infer<typeof productVariantCreateSchema>;
-
-export const productVariantUpdateSchema = productVariantCreateSchema.partial();
-export type ProductVariantUpdate = z.infer<typeof productVariantUpdateSchema>;
-
-export const productWithVariantsSchema = productSchema.extend({
-  variants: z.array(productVariantSchema),
-});
-export type ProductWithVariants = z.infer<typeof productWithVariantsSchema>;
-
-export const productCreateSchema = z.object({
-  name: z.string().min(1),
-  slug: z
-    .string()
-    .min(1)
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase kebab-case'),
-  description: z.string().nullable().optional(),
-  category: productCategorySchema,
-  basePrice: z.number().int().nonnegative(),
-  images: z.array(z.string().url()).default([]),
-  active: z.boolean().default(true),
-  sortOrder: z.number().int().default(0),
-  variants: z.array(productVariantCreateSchema).default([]),
-});
-export type ProductCreate = z.infer<typeof productCreateSchema>;
-
-// Variants are managed through their own endpoints (see CONVENTIONS: tracks pattern).
-export const productUpdateSchema = productCreateSchema
-  .omit({ variants: true })
-  .partial();
-export type ProductUpdate = z.infer<typeof productUpdateSchema>;
-
-export const productListQuerySchema = z.object({
-  category: productCategorySchema.optional(),
-  active: z.coerce.boolean().optional(),
-  search: z.string().optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
-});
-export type ProductListQuery = z.infer<typeof productListQuerySchema>;
-
-export const productListResponseSchema = z.object({
-  products: z.array(productWithVariantsSchema),
-  total: z.number().int(),
-  page: z.number().int(),
-  limit: z.number().int(),
-});
-export type ProductListResponse = z.infer<typeof productListResponseSchema>;
-
-// ------------------------------------------------------------
-// Order — detailed item / detail view / admin list & update (Phase 3 additions)
-// ------------------------------------------------------------
-
 export const orderItemDetailedSchema = orderItemSchema.extend({
-  product: z.object({
-    id: z.string(),
-    name: z.string(),
-    slug: z.string(),
-    images: z.array(z.string().url()),
-  }),
-  variant: z.object({
-    id: z.string(),
-    sku: z.string(),
-    size: z.string().nullable(),
-    color: z.string().nullable(),
-  }),
+  // product/variant may be null now (deleted product)
+  product: z
+    .object({
+      id: z.string(),
+      name: z.string(),
+      slug: z.string(),
+      images: z.array(z.string().url()),
+    })
+    .nullable(),
+  variant: z
+    .object({
+      id: z.string(),
+      sku: z.string(),
+      size: z.string().nullable(),
+      color: z.string().nullable(),
+    })
+    .nullable(),
 });
 export type OrderItemDetailed = z.infer<typeof orderItemDetailedSchema>;
 
@@ -197,9 +254,9 @@ export const orderUpdateSchema = z.object({
 });
 export type OrderUpdate = z.infer<typeof orderUpdateSchema>;
 
-// ------------------------------------------------------------
-// Order status transitions (Phase 3)
-// ------------------------------------------------------------
+// ============================================================
+// Order status transitions
+// ============================================================
 
 /**
  * Strict transition map. PENDING is retired — kept in the enum for historical
@@ -214,14 +271,14 @@ const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, ReadonlySet<OrderStatus>> = 
   REFUNDED: new Set(),
 };
 
+/** Admin-facing set of valid next statuses given a current status. */
+export function nextOrderStatuses(current: OrderStatus): ReadonlySet<OrderStatus> {
+  return ORDER_STATUS_TRANSITIONS[current];
+}
+
 export const checkoutConfigSchema = z.object({
   flatShippingCents: z.number().int().nonnegative(),
   freeShippingThresholdCents: z.number().int().nonnegative(),
   currency: z.literal('usd'),
 });
 export type CheckoutConfig = z.infer<typeof checkoutConfigSchema>;
-
-/** Admin-facing set of valid next statuses given a current status. */
-export function nextOrderStatuses(current: OrderStatus): ReadonlySet<OrderStatus> {
-  return ORDER_STATUS_TRANSITIONS[current];
-}

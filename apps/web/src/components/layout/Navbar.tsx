@@ -7,10 +7,11 @@ import {
   Image,
   Music,
   Store,
-  ExternalLink,
+  Lock,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { NavDropdown } from './NavDropdown';
+import { useAuthStore } from '@/stores/auth.store';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -32,17 +33,81 @@ const MUSIC_PAGES = [
   { href: 'https://instagram.com/', label: 'Instagram' },
 ] as const;
 
+/**
+ * Single submenu item used by both "Connect" and "Music Pages" so they
+ * stay visually identical regardless of internal-link vs external-link.
+ */
+function NavSubmenuItem({
+  to,
+  href,
+  children,
+  onClick,
+}: {
+  to?: string;
+  href?: string;
+  children: React.ReactNode;
+  onClick?: () => void;
+}) {
+  const baseClass =
+    'type-body-sm flex items-center justify-between gap-1.5 rounded-md px-3 py-1.5 text-muted-foreground transition-colors hover:text-foreground';
+
+  if (href) {
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={baseClass}
+      >
+        {children}
+        <svg
+          className="size-2.5 shrink-0 opacity-60"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+          <polyline points="15 3 21 3 21 9" />
+          <line x1="10" y1="14" x2="21" y2="3" />
+        </svg>
+      </a>
+    );
+  }
+
+  return (
+    <NavLink
+      to={to!}
+      onClick={onClick}
+      className={({ isActive }) =>
+        cn(
+          baseClass,
+          isActive && 'text-foreground font-medium',
+        )
+      }
+    >
+      {children}
+    </NavLink>
+  );
+}
+
 export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === 'ADMIN';
 
   useEffect(() => {
     setMobileOpen(false);
   }, [location.pathname]);
 
-    useEffect(() => {
+  useEffect(() => {
     if (!mobileOpen) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -79,7 +144,6 @@ export function Navbar() {
     return () => {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener('keydown', onKey);
-      // Return focus to the trigger when drawer closes.
       menuButtonRef.current?.focus();
     };
   }, [mobileOpen]);
@@ -104,7 +168,7 @@ export function Navbar() {
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-6" aria-label="Main">
-          <ul className="space-y-1">
+          <ul className="space-y-0">
             {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
               <li key={to}>
                 <NavLink
@@ -112,7 +176,7 @@ export function Navbar() {
                   end={end}
                   className={({ isActive }) =>
                     cn(
-                      'type-body flex items-center gap-3 rounded-md px-3 py-2 transition-colors',
+                      'type-caption-nav flex items-center gap-3 rounded-md px-3 py-1.5 transition-colors',
                       isActive
                         ? 'bg-muted font-medium text-foreground'
                         : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
@@ -126,25 +190,13 @@ export function Navbar() {
             ))}
           </ul>
 
-          {/* Connect submenu */}
-          <div className="mt-6 space-y-1">
+          {/* Connect + Music Pages submenus */}
+          <div className="mt-4 space-y-1">
             <NavDropdown label="Connect">
               <ul className="space-y-0.5">
                 {CONNECT_ITEMS.map((item) => (
                   <li key={item.label}>
-                    <NavLink
-                      to={item.to}
-                      className={({ isActive }) =>
-                        cn(
-                          'type-body block rounded-md px-3 py-1.5 text-sm transition-colors',
-                          isActive
-                            ? 'text-foreground font-medium'
-                            : 'text-muted-foreground hover:text-foreground',
-                        )
-                      }
-                    >
-                      {item.label}
-                    </NavLink>
+                    <NavSubmenuItem to={item.to}>{item.label}</NavSubmenuItem>
                   </li>
                 ))}
               </ul>
@@ -154,24 +206,36 @@ export function Navbar() {
               <ul className="space-y-0.5">
                 {MUSIC_PAGES.map((item) => (
                   <li key={item.label}>
-                    <a
-                      href={item.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="type-body flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-                    >
+                    <NavSubmenuItem href={item.href}>
                       {item.label}
-                      <ExternalLink className="size-3" aria-hidden="true" />
-                    </a>
+                    </NavSubmenuItem>
                   </li>
                 ))}
               </ul>
             </NavDropdown>
+
+            {/* Admin toggle — only visible when logged in as ADMIN */}
+            {isAdmin && (
+              <NavLink
+                to="/admin"
+                className={({ isActive }) =>
+                  cn(
+                    'type-caption-nav mt-2 flex items-center gap-3 rounded-md px-3 py-1.5 transition-colors',
+                    isActive
+                      ? 'bg-muted font-medium text-foreground'
+                      : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+                  )
+                }
+              >
+                <Lock className="size-4 shrink-0" aria-hidden="true" />
+                Admin
+              </NavLink>
+            )}
           </div>
         </nav>
 
         <div className="px-4 py-4">
-          <p className="type-caption text-muted-foreground">
+          <p className="type-caption-sm text-muted-foreground">
             DuhArtist Creative Entity LLC.
           </p>
         </div>
@@ -181,16 +245,16 @@ export function Navbar() {
       <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-background/95 px-(--spacing-gutter) backdrop-blur lg:hidden">
         <div className="flex items-center gap-2">
           <button
-  ref={menuButtonRef}
-  type="button"
-  onClick={() => setMobileOpen(true)}
-  className="rounded-md p-2 text-muted-foreground transition-colors hover:text-foreground"
-  aria-label="Open menu"
-  aria-expanded={mobileOpen}
-  aria-controls="mobile-nav-drawer"
->
-  <Menu className="size-5" aria-hidden="true" />
-</button>
+            ref={menuButtonRef}
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            className="rounded-md p-2 text-muted-foreground transition-colors hover:text-foreground"
+            aria-label="Open menu"
+            aria-expanded={mobileOpen}
+            aria-controls="mobile-nav-drawer"
+          >
+            <Menu className="size-5" aria-hidden="true" />
+          </button>
           <Link to="/" aria-label="DuhArtist — home">
             <img
               src="/brand/logo-wordmark-black.svg"
@@ -261,20 +325,12 @@ export function Navbar() {
                   <ul className="space-y-0.5">
                     {CONNECT_ITEMS.map((item) => (
                       <li key={item.label}>
-                        <NavLink
+                        <NavSubmenuItem
                           to={item.to}
                           onClick={() => setMobileOpen(false)}
-                          className={({ isActive }) =>
-                            cn(
-                              'type-body block rounded-md px-3 py-2 text-sm transition-colors',
-                              isActive
-                                ? 'text-foreground font-medium'
-                                : 'text-muted-foreground hover:text-foreground',
-                            )
-                          }
                         >
                           {item.label}
-                        </NavLink>
+                        </NavSubmenuItem>
                       </li>
                     ))}
                   </ul>
@@ -284,19 +340,31 @@ export function Navbar() {
                   <ul className="space-y-0.5">
                     {MUSIC_PAGES.map((item) => (
                       <li key={item.label}>
-                        <a
-                          href={item.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="type-body flex items-center gap-1.5 rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
-                        >
+                        <NavSubmenuItem href={item.href}>
                           {item.label}
-                          <ExternalLink className="size-3" aria-hidden="true" />
-                        </a>
+                        </NavSubmenuItem>
                       </li>
                     ))}
                   </ul>
                 </NavDropdown>
+
+                {isAdmin && (
+                  <NavLink
+                    to="/admin"
+                    onClick={() => setMobileOpen(false)}
+                    className={({ isActive }) =>
+                      cn(
+                        'type-body flex items-center gap-3 rounded-md px-3 py-2 transition-colors',
+                        isActive
+                          ? 'bg-muted font-medium text-foreground'
+                          : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+                      )
+                    }
+                  >
+                    <Lock className="size-4 shrink-0" aria-hidden="true" />
+                    Admin
+                  </NavLink>
+                )}
               </div>
             </nav>
           </div>

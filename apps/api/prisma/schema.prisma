@@ -48,30 +48,45 @@ model Collection {
 }
 
 model Artwork {
-  id           String   @id @default(cuid())
-  title        String
-  slug         String   @unique
-  description  String?
-  imageUrl     String
-  cloudinaryPublicId String?  
-  dimensions   String?
-  medium       String?
-  year         Int?
-  available    Boolean  @default(false)
-  price        Int?     // In cents (e.g., 4500 = $45.00)
-  sortOrder    Int      @default(0)
+  id                 String   @id @default(cuid())
+  title              String
+  slug               String   @unique
+  description        String?  // now HTML (TipTap); sanitized on render
+  imageUrl           String
+  cloudinaryPublicId String?
+  dimensions         String?
+  medium             String?
+  year               Int?
+  available          Boolean  @default(false)
+  price              Int?     // In cents (e.g., 4500 = $45.00)
+  sortOrder          Int      @default(0)
 
-  collectionId String?
-  collection   Collection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  // Phase Polish additions
+  muse               String?  // short prose shown as its own block
+  wordSpoken         String?  // poem; preserve newlines with whitespace-pre-line
+  hueBarUrl          String?  // /images/hue-bars/<slug>.png — falls back to default-bar.png
 
-  // Duo pairing: this artwork "sounds like" a music release
-  soundsLikeId String?
-  soundsLike   MusicRelease? @relation("ArtworkSoundsLike", fields: [soundsLikeId], references: [id], onDelete: SetNull)
+  collectionId       String?
+  collection         Collection?    @relation(fields: [collectionId], references: [id], onDelete: SetNull)
 
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  // Audio Companion: points to a Track (replaces the old soundsLike release link)
+  audioCompanionId   String?
+  audioCompanion     Track?         @relation("ArtworkAudioCompanion", fields: [audioCompanionId], references: [id], onDelete: SetNull)
+
+  // Legacy: keep for backwards compat during migration; drop in a later phase.
+  // Marked deprecated — remove once UI no longer reads it.
+  soundsLikeId       String?
+  soundsLike         MusicRelease?  @relation("ArtworkSoundsLike", fields: [soundsLikeId], references: [id], onDelete: SetNull)
+
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  // M-N relations (implicit join tables)
+  visualCompanionOf  MusicRelease[] @relation("MusicVisualCompanions")
+  connectedProducts  Product[]      @relation("ArtworkConnectedProducts")
 
   @@index([collectionId])
+  @@index([audioCompanionId])
   @@index([soundsLikeId])
   @@map("artworks")
 }
@@ -84,13 +99,12 @@ model MusicRelease {
   id           String        @id @default(cuid())
   title        String
   slug         String        @unique
-  description  String?
+  description  String?       // now HTML (TipTap)
   coverImage   String
   releaseDate  DateTime
   type         ReleaseType
-  sortOrder    Int           @default(0)
+  sortOrder    Int           @default(0) // scoped per `type` — starts at 1 = latest
 
-  // Streaming / purchase links
   spotifyUrl     String?
   appleMusicUrl  String?
   bandcampUrl    String?
@@ -100,10 +114,16 @@ model MusicRelease {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  tracks       Track[]
-  artworks     Artwork[] @relation("ArtworkSoundsLike")
+  tracks        Track[]
+
+  // Legacy back-relation: Artwork.soundsLike (deprecated)
+  artworks      Artwork[] @relation("ArtworkSoundsLike")
+
+  // Phase Polish: Visual Companions (many)
+  visualCompanions Artwork[] @relation("MusicVisualCompanions")
 
   @@index([releaseDate])
+  @@index([type, sortOrder])
   @@map("music_releases")
 }
 
@@ -120,8 +140,8 @@ model Track {
   id           String   @id @default(cuid())
   title        String
   trackNumber  Int
-  durationSec  Int      // Duration in seconds
-  audioUrl     String?  // Cloudinary URL for preview
+  durationSec  Int      // Duration in seconds — auto-filled from uploaded audio
+  audioUrl     String?  // Cloudinary URL
   lyrics       String?
   credits      String?
 
@@ -130,6 +150,9 @@ model Track {
 
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  // Back-relation for Artwork.audioCompanion
+  audioCompanions Artwork[] @relation("ArtworkAudioCompanion")
 
   @@unique([releaseId, trackNumber])
   @@index([releaseId])
@@ -144,12 +167,19 @@ model Product {
   id          String   @id @default(cuid())
   name        String
   slug        String   @unique
-  description String?
+  description String?  // now HTML (TipTap)
   category    ProductCategory
   basePrice   Int      // In cents
   images      String[] // Array of image URLs
   active      Boolean  @default(true)
-  sortOrder   Int      @default(0)
+  sortOrder   Int      @default(0) // global scope; starts at 1 = latest
+
+  // Phase Polish additions
+  isFeatured     Boolean  @default(false)
+  digitalFiles   String[] @default([]) // Cloudinary URLs — DIGITAL only; signed on delivery
+  inventoryCount Int?     // PRINT only (variants retired for PRINT)
+  etsyUrl        String?
+  gumroadUrl     String?
 
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -157,8 +187,16 @@ model Product {
   variants    ProductVariant[]
   orderItems  OrderItem[]
 
+  // M-N self-relation: related products
+  relatedTo   Product[] @relation("RelatedProducts")
+  relatedFrom Product[] @relation("RelatedProducts")
+  
+  // M-N back-relation: artworks connecting this product
+  connectedArtworks Artwork[] @relation("ArtworkConnectedProducts")
+
   @@index([category])
   @@index([active])
+  @@index([isFeatured])
   @@map("products")
 }
 
@@ -173,8 +211,8 @@ enum ProductCategory {
 model ProductVariant {
   id         String   @id @default(cuid())
   sku        String   @unique
-  size       String?  // "S", "M", "L", "XL", or "11x17", or null for one-size
-  color      String?  // "Black", "White", "Red", or null
+  size       String?
+  color      String?
   price      Int?     // Overrides Product.basePrice if set (cents)
   inventory  Int      @default(0)
   active     Boolean  @default(true)
@@ -194,10 +232,10 @@ model ProductVariant {
 
 model Order {
   id              String        @id @default(cuid())
-  orderNumber     String        @unique  // Human-readable, e.g., "DUH-2024-0001"
+  orderNumber     String        @unique
   email           String
   customerName    String
-  shippingAddress Json          // { line1, line2, city, state, zip, country }
+  shippingAddress Json
 
   subtotalCents   Int
   shippingCents   Int           @default(0)
@@ -223,7 +261,7 @@ model Order {
 
 model PendingCheckout {
   id           String   @id @default(cuid())
-  payload      Json     // full checkout payload (items, address, lineSnapshots, totals)
+  payload      Json
   createdAt    DateTime @default(now())
 
   @@index([createdAt])
@@ -231,11 +269,11 @@ model PendingCheckout {
 }
 
 enum OrderStatus {
-  PENDING      // Created, awaiting payment
-  PAID         // Payment received
-  FULFILLED    // Shipped / delivered
-  CANCELLED    // Cancelled before ship
-  REFUNDED     // Refunded after charge
+  PENDING
+  PAID
+  FULFILLED
+  CANCELLED
+  REFUNDED
 }
 
 model OrderItem {
@@ -243,19 +281,25 @@ model OrderItem {
   quantity        Int
   priceAtPurchase Int      // Snapshot of variant price (cents)
 
+  // Phase Polish: snapshot allows hard-deleting products without losing history
+  // Shape: { name: string, image: string | null, variantLabel: string | null,
+  //          productId: string, variantId: string }
+  productSnapshot Json
+
   orderId         String
   order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
-  variantId       String
-  variant         ProductVariant @relation(fields: [variantId], references: [id])
+  variantId       String?
+  variant         ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
 
-  productId       String
-  product         Product  @relation(fields: [productId], references: [id])
+  productId       String?
+  product         Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
 
   createdAt       DateTime @default(now())
 
   @@index([orderId])
   @@index([variantId])
+  @@index([productId])
   @@map("order_items")
 }
 
@@ -269,7 +313,7 @@ model NewsletterSubscriber {
   name        String?
   confirmed   Boolean  @default(false)
   confirmToken String? @unique
-  source      String?  // e.g., "footer", "checkout", "artwork-page"
+  source      String?
   unsubscribedAt DateTime?
 
   createdAt   DateTime @default(now())

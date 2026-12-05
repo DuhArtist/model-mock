@@ -13,8 +13,28 @@ const upload = multer({
   limits: { fileSize: 100 * 1024 * 1024 },
 });
 
-const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
-const AUDIO_MIMES = new Set(['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg', 'audio/webm']);
+const IMAGE_MIMES = new Set([
+  'image/jpeg', 
+  'image/png', 
+  'image/webp', 
+  'image/gif',
+]);
+
+const AUDIO_MIMES = new Set([
+  'audio/mpeg',       // .mp3
+  'audio/mp3',        // .mp3 (some browsers send this variant)
+  'audio/wav',        // .wav
+  'audio/x-wav',      // .wav (older macOS)
+  'audio/wave',       // .wav (older Windows)
+  'audio/ogg',        // .ogg
+  'audio/webm',       // .webm
+  'audio/mp4',        // .m4a — Apple's standard MIME for M4A
+  'audio/x-m4a',      // .m4a — alternate MIME
+  'audio/m4a',        // .m4a — rare but seen
+  'audio/aac',        // .aac — raw AAC
+  'audio/flac',       // .flac — lossless, cheap to allow
+  'audio/x-flac',     // .flac — alternate
+]);
 
 function streamToCloudinary(
   buffer: Buffer,

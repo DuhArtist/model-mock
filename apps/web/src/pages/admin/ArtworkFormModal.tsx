@@ -1,4 +1,3 @@
-import axios from 'axios';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -8,47 +7,70 @@ import {
   type CreateArtworkInput,
   type Artwork,
 } from '@duhartist/shared';
+import axios from 'axios';
 import { useCreateArtwork, useUpdateArtwork } from '@/lib/queries/artworks';
-import { useUploadFile } from '@/lib/queries/uploads';
 import { useCollections } from '@/lib/queries/collections';
+import { RichTextEditor } from '@/components/ui/RichTextEditor';
+import { UploadButton } from '@/components/admin/UploadButton';
+import { TrackPicker } from '@/components/admin/TrackPicker';
+import { ConnectedProductsPicker } from '@/components/admin/ConnectedProductsPicker';
 
-// Reuse the shadcn styling strings without importing the buggy components.
 const inputClass =
   'flex h-10 w-full rounded-md border border-border bg-background px-3 py-2 type-body ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
-const textareaClass =
-  'flex min-h-[80px] w-full rounded-md border border-border bg-background px-3 py-2 type-body ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 
 type Props = {
-  artwork: Artwork | null; // null = create mode
+  artwork: Artwork | null;
   onClose: () => void;
 };
 
-// Convert the API shape (cents) to the form shape (dollars) for edit mode.
+// Defaults for NEW artworks
+const CREATE_DEFAULTS: Partial<CreateArtworkInput> = {
+  title: '',
+  slug: '',
+  description: null,
+  imageUrl: '',
+  cloudinaryPublicId: null,
+  dimensions: '11 x 17in',
+  medium: 'Sketch & Charcoal w/ Digital Color',
+  year: null,
+  available: false,
+  price: 21.47,
+  sortOrder: undefined,  // server computes on create
+  collectionId: null,
+  audioCompanionId: null,
+  soundsLikeId: null,
+  muse: null,
+  wordSpoken: null,
+  hueBarUrl: null,
+  connectedProductIds: [],
+};
+
 function artworkToForm(a: Artwork | null): Partial<CreateArtworkInput> {
-  if (!a) {
-    return {
-      title: '',
-      slug: '',
-      description: null,
-      imageUrl: '',
-      cloudinaryPublicId: null,
-      dimensions: null,
-      medium: null,
-      year: null,
-      available: false,
-      price: null,
-      sortOrder: 0,
-      collectionId: null,
-      soundsLikeId: null,
-    };
-  }
+  if (!a) return CREATE_DEFAULTS;
   return {
-    ...a,
+    title: a.title,
+    slug: a.slug,
+    description: a.description,
+    imageUrl: a.imageUrl,
+    cloudinaryPublicId: a.cloudinaryPublicId,
+    dimensions: a.dimensions,
+    medium: a.medium,
+    year: a.year,
+    available: a.available,
     price: a.price === null ? null : a.price / 100,
+    collectionId: a.collectionId,
+    audioCompanionId: a.audioCompanionId,
+    soundsLikeId: a.soundsLikeId,
+    muse: a.muse,
+    wordSpoken: a.wordSpoken,
+    hueBarUrl: a.hueBarUrl,
+    connectedProductIds:
+      (a as { connectedProducts?: { id: string }[] }).connectedProducts?.map(
+        (p) => p.id,
+      ) ?? [],
   };
 }
 
-// Extract the human-readable error message from an axios or generic error.
 function errorMessage(err: unknown, fallback: string): string {
   if (axios.isAxiosError(err) && err.response?.data?.error) {
     return err.response.data.error;
@@ -60,40 +82,28 @@ function errorMessage(err: unknown, fallback: string): string {
 export function ArtworkFormModal({ artwork, onClose }: Props) {
   const isEdit = !!artwork;
   const create = useCreateArtwork();
-  const { data: collectionsData } = useCollections();
   const update = useUpdateArtwork(artwork?.id ?? '');
-  const upload = useUploadFile();
-  const [uploading, setUploading] = useState(false);
+  const { data: collectionsData } = useCollections();
+  const [connectedProductIds, setConnectedProductIds] = useState<string[]>(
+    () =>
+      (artwork as { connectedProducts?: { id: string }[] } | null)?.connectedProducts?.map(
+        (p) => p.id,
+      ) ?? [],
+  );
 
   const form = useForm<CreateArtworkInput>({
     resolver: zodResolver(createArtworkSchema),
     defaultValues: artworkToForm(artwork),
   });
 
-  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    try {
-      const { url, publicId } = await upload.mutateAsync({ file, kind: 'image' });
-      form.setValue('imageUrl', url, { shouldValidate: true });
-      form.setValue('cloudinaryPublicId', publicId);
-      toast.success('Image uploaded');
-    } catch (err) {
-      toast.error(errorMessage(err, 'Upload failed'));
-    } finally {
-      setUploading(false);
-    }
-  }
-
   const onSubmit = form.handleSubmit(async (values) => {
-    // Convert dollars back to cents for the wire.
     const payload: CreateArtworkInput = {
       ...values,
       price:
         values.price === null || values.price === undefined
           ? null
           : Math.round(values.price * 100),
+      connectedProductIds,
     };
 
     try {
@@ -112,6 +122,9 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
 
   const isSaving = create.isPending || update.isPending;
   const currentImageUrl = form.watch('imageUrl');
+  const description = form.watch('description') ?? '';
+  const muse = form.watch('muse') ?? '';
+  const wordSpoken = form.watch('wordSpoken') ?? '';
 
   return (
     <div
@@ -119,13 +132,13 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg bg-background p-6 shadow-xl"
+        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-lg bg-background p-6 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="type-h3 mb-4">
           {isEdit ? 'Edit Artwork' : 'New Artwork'}
         </h2>
-        <form onSubmit={onSubmit} className="space-y-4">
+        <form onSubmit={onSubmit} className="space-y-5">
           <div className="grid grid-cols-2 gap-4">
             <div className="col-span-2">
               <label className="type-caption mb-1 block">Title *</label>
@@ -149,30 +162,47 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
 
             <div className="col-span-2">
               <label className="type-caption mb-1 block">Description</label>
-              <textarea
-                {...form.register('description')}
-                className={textareaClass}
-                rows={3}
+              <RichTextEditor
+                value={description}
+                onChange={(v) => form.setValue('description', v, { shouldValidate: true })}
+                placeholder="The story behind this piece…"
+                minHeight="140px"
               />
             </div>
 
             <div className="col-span-2">
-              <label className="type-caption mb-1 block">Image *</label>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleFileChange}
-                disabled={uploading}
-                className="block w-full text-sm"
+              <label className="type-caption mb-1 block">Muse</label>
+              <RichTextEditor
+                value={muse}
+                onChange={(v) => form.setValue('muse', v, { shouldValidate: true })}
+                placeholder="Who or what inspired this piece…"
+                minHeight="80px"
               />
-              {uploading && <p className="mt-1 text-sm text-muted-foreground">Uploading…</p>}
-              {currentImageUrl && (
-                <img
-                  src={currentImageUrl}
-                  alt="Preview"
-                  className="mt-2 h-40 w-auto rounded border object-cover"
-                />
-              )}
+            </div>
+
+            <div className="col-span-2">
+              <label className="type-caption mb-1 block">Word Spoken</label>
+              <RichTextEditor
+                value={wordSpoken}
+                onChange={(v) => form.setValue('wordSpoken', v, { shouldValidate: true })}
+                placeholder="Poem or short verse…"
+                minHeight="120px"
+              />
+              <p className="type-caption-sm mt-1 text-muted-foreground">
+                Line breaks are preserved.
+              </p>
+            </div>
+
+            <div className="col-span-2">
+              <label className="type-caption mb-1 block">Image *</label>
+              <UploadButton
+                kind="image"
+                value={currentImageUrl || null}
+                onChange={(url, publicId) => {
+                  form.setValue('imageUrl', url, { shouldValidate: true });
+                  form.setValue('cloudinaryPublicId', publicId);
+                }}
+              />
               {form.formState.errors.imageUrl && (
                 <p className="type-caption mt-1 text-destructive">
                   {form.formState.errors.imageUrl.message}
@@ -185,7 +215,7 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
               <input
                 {...form.register('dimensions')}
                 className={inputClass}
-                placeholder="24x36 in"
+                placeholder="11 x 17in"
               />
             </div>
 
@@ -194,7 +224,7 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
               <input
                 {...form.register('medium')}
                 className={inputClass}
-                placeholder="Acrylic on canvas"
+                placeholder="Sketch & Charcoal w/ Digital Color"
               />
             </div>
 
@@ -218,7 +248,7 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
                   setValueAs: (v) => (v === '' ? null : Number(v)),
                 })}
                 className={inputClass}
-                placeholder="450.00"
+                placeholder="21.47"
               />
             </div>
 
@@ -239,18 +269,23 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
               </select>
             </div>
 
-            <div>
-              <label className="type-caption mb-1 block">Sort Order</label>
-              <input
-                type="number"
-                {...form.register('sortOrder', {
-                  setValueAs: (v) => (v === '' ? 0 : Number(v)),
-                })}
-                className={inputClass}
+            <div className="col-span-2">
+              <label className="type-caption mb-1 block">Audio Companion</label>
+              <TrackPicker
+                value={form.watch('audioCompanionId') ?? null}
+                onChange={(id) => form.setValue('audioCompanionId', id)}
               />
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="col-span-2">
+              <label className="type-caption mb-1 block">Connected Products</label>
+              <ConnectedProductsPicker
+                value={connectedProductIds}
+                onChange={setConnectedProductIds}
+              />
+            </div>
+
+            <div className="col-span-2 flex items-center gap-2">
               <input
                 type="checkbox"
                 id="available"
@@ -274,8 +309,9 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
             </button>
             <button
               type="submit"
-              disabled={isSaving || uploading || !currentImageUrl}
-              className="rounded-md bg-primary px-4 py-2 type-body font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"            >
+              disabled={isSaving || !currentImageUrl}
+              className="rounded-md bg-primary px-4 py-2 type-body font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            >
               {isSaving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Artwork'}
             </button>
           </div>

@@ -5,6 +5,7 @@ import {
   updateMusicReleaseSchema,
   musicListQuerySchema,
   createTrackSchema,
+  reorderSchema,   // ← add
   type MusicListQuery,
 } from '@duhartist/shared';
 import { prisma } from '../lib/prisma.js';
@@ -116,7 +117,13 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
   try {
     const release = await prisma.musicRelease.findUnique({
       where: { id: req.params.id },
-      include: { tracks: { orderBy: { trackNumber: 'asc' } } },
+      include: {
+        tracks: { orderBy: { trackNumber: 'asc' } },
+        visualCompanions: {
+          where: { available: true },
+          select: { id: true, title: true, slug: true, imageUrl: true },
+        },
+      },
     });
     if (!release) {
       res.status(404).json({ error: 'Music release not found' });
@@ -127,12 +134,13 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
     next(err);
   }
 });
-
 /**
  * POST /api/music-releases  (admin)
  * Inline track creation: accepts `tracks: [...]`, creates release + tracks atomically.
+ *
+ * Sort semantics: new release becomes #1 within its `type`. Existing releases
+ * of the same type shift down by 1.
  */
-
 router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
   try {
     const parsed = createMusicReleaseSchema.safeParse(req.body);
@@ -141,7 +149,7 @@ router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
       return;
     }
 
-    const { tracks, ...releaseData } = parsed.data;
+    const { tracks, visualCompanionIds, ...releaseData } = parsed.data;
 
     if (tracks && tracks.length > 0) {
       const numbers = tracks.map((t) => t.trackNumber);
@@ -153,15 +161,51 @@ router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
       }
     }
 
-    try {
-      const release = await prisma.musicRelease.create({
-        data: {
-          ...releaseData,
-          sortOrder: releaseData.sortOrder ?? 0,
-          tracks: tracks && tracks.length > 0 ? { create: tracks } : undefined,
-        },
-        include: { tracks: { orderBy: { trackNumber: 'asc' } } },
+    // Validate visual companions exist
+    if (visualCompanionIds && visualCompanionIds.length > 0) {
+      const found = await prisma.artwork.findMany({
+        where: { id: { in: visualCompanionIds } },
+        select: { id: true },
       });
+      if (found.length !== visualCompanionIds.length) {
+        res.status(400).json({
+          error: 'One or more visualCompanionIds do not exist',
+        });
+        return;
+      }
+    }
+
+    try {
+      const release = await prisma.$transaction(async (tx) => {
+        // Prepend: shift everything in the same type down by 1.
+        await tx.musicRelease.updateMany({
+          where: {
+            type: releaseData.type,
+            sortOrder: { gte: 1 },
+          },
+          data: { sortOrder: { increment: 1 } },
+        });
+
+        return tx.musicRelease.create({
+          data: {
+            ...releaseData,
+            sortOrder: 1,
+            tracks:
+              tracks && tracks.length > 0 ? { create: tracks } : undefined,
+            visualCompanions:
+              visualCompanionIds && visualCompanionIds.length > 0
+                ? { connect: visualCompanionIds.map((id) => ({ id })) }
+                : undefined,
+          },
+          include: {
+            tracks: { orderBy: { trackNumber: 'asc' } },
+            visualCompanions: {
+              select: { id: true, title: true, slug: true, imageUrl: true },
+            },
+          },
+        });
+      });
+
       res.status(201).json({ release });
     } catch (err) {
       if (isP2002(err)) {
@@ -177,9 +221,43 @@ router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
 });
 
 /**
- * PATCH /api/music-releases/:id  (admin)
- * Release fields only — tracks are managed via the track routes.
+ * POST /api/music-releases/reorder  (admin)
+ * Batch reorder. Body: { ids: string[] } — array order becomes sortOrder 1..N.
+ * Only rows in the array are touched.
  */
+router.post('/reorder', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const parsed = reorderSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid body', issues: parsed.error.issues });
+      return;
+    }
+    const { ids } = parsed.data;
+
+    const found = await prisma.musicRelease.findMany({
+      where: { id: { in: ids } },
+      select: { id: true },
+    });
+    if (found.length !== ids.length) {
+      res.status(400).json({ error: 'One or more ids do not exist' });
+      return;
+    }
+
+    await prisma.$transaction(
+      ids.map((id, index) =>
+        prisma.musicRelease.update({
+          where: { id },
+          data: { sortOrder: index + 1 },
+        }),
+      ),
+    );
+
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
   try {
     const parsed = updateMusicReleaseSchema.safeParse(req.body);
@@ -187,6 +265,8 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
       res.status(400).json({ error: 'Invalid body', issues: parsed.error.issues });
       return;
     }
+
+    const { visualCompanionIds, ...rest } = parsed.data;
 
     const existing = await prisma.musicRelease.findUnique({
       where: { id: req.params.id },
@@ -197,11 +277,38 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
       return;
     }
 
+    if (visualCompanionIds && visualCompanionIds.length > 0) {
+      const found = await prisma.artwork.findMany({
+        where: { id: { in: visualCompanionIds } },
+        select: { id: true },
+      });
+      if (found.length !== visualCompanionIds.length) {
+        res.status(400).json({
+          error: 'One or more visualCompanionIds do not exist',
+        });
+        return;
+      }
+    }
+
     try {
       const release = await prisma.musicRelease.update({
         where: { id: req.params.id },
-        data: parsed.data,
-        include: { tracks: { orderBy: { trackNumber: 'asc' } } },
+        data: {
+          ...rest,
+          ...(visualCompanionIds !== undefined
+            ? {
+                visualCompanions: {
+                  set: visualCompanionIds.map((id) => ({ id })),
+                },
+              }
+            : {}),
+        },
+        include: {
+          tracks: { orderBy: { trackNumber: 'asc' } },
+          visualCompanions: {
+            select: { id: true, title: true, slug: true, imageUrl: true },
+          },
+        },
       });
       res.json({ release });
     } catch (err) {
@@ -225,13 +332,25 @@ router.delete('/:id', requireAuth, requireAdmin, async (req, res, next) => {
   try {
     const existing = await prisma.musicRelease.findUnique({
       where: { id: req.params.id },
-      select: { id: true },
     });
     if (!existing) {
       res.status(404).json({ error: 'Music release not found' });
       return;
     }
-    await prisma.musicRelease.delete({ where: { id: req.params.id } });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.musicRelease.delete({ where: { id: req.params.id } });
+
+      // Close the gap in the same type
+      await tx.musicRelease.updateMany({
+        where: {
+          type: existing.type,
+          sortOrder: { gt: existing.sortOrder },
+        },
+        data: { sortOrder: { decrement: 1 } },
+      });
+    });
+
     res.status(204).send();
   } catch (err) {
     next(err);

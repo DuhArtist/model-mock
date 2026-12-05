@@ -24,3 +24,14 @@ export const apiErrorSchema = z.object({
 });
 
 export type ApiError = z.infer<typeof apiErrorSchema>;
+
+/**
+ * Batch reorder payload. The array order IS the new sortOrder (1..N).
+ * - Artworks: scope = collectionId (implicit from the ids passed)
+ * - Music: scope = type (implicit)
+ * - Products: scope = global
+ */
+export const reorderSchema = z.object({
+  ids: z.array(z.string()).min(1),
+});
+export type ReorderInput = z.infer<typeof reorderSchema>;

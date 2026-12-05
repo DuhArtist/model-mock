@@ -6,6 +6,7 @@ import { Container } from '@/components/layout/Container';
 import { FilterButtons } from '@/components/home/FilterButtons';
 import { COLLECTIONS, type CollectionSlug } from '@/lib/collections';
 import { RevealImage } from '@/components/motion/RevealImage';
+import { imagePriority } from '@/lib/imagePriority';
 
 const FILTER_OPTIONS = COLLECTIONS.map((c) => ({
   value: c.value,
@@ -40,18 +41,17 @@ export default function Art() {
   };
 
   return (
-    <Container size="wide" className="py-section">
+    <Container size="wide" className="pt-(--spacing-section-top-mobile) sm:pt-(--spacing-section-top-desktop) pb-section">
       <h1 className="type-h2">DuhGallery</h1>
       <p className="type-caption mb-4 text-muted-foreground">{activeLabel}</p>
 
-      <div className="mb-8">
         <FilterButtons
           options={FILTER_OPTIONS}
           value={activeCollection}
           onChange={onChange}
           aria-label="Filter art by collection"
+          className="mb-8 justify-center sm:justify-start"
         />
-      </div>
 
       {isLoading && <p className="type-body text-muted-foreground">Loading…</p>}
 
@@ -69,21 +69,21 @@ export default function Art() {
 
       {artworks.length > 0 && (
         <>
-          <div className="columns-2 gap-4 sm:columns-3 xl:columns-3 [&>*]:mb-4 [&>*]:break-inside-avoid">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+
             {artworks.map((a, i) => (
               <Link key={a.id} to={`/art/${a.slug}`} className="block">
                 <div className="overflow-hidden bg-muted">
                   <RevealImage
                     src={cloudinaryGrid(a.imageUrl)}
                     alt={a.title}
-                    loading={i < 6 ? 'eager' : 'lazy'}
-                    fetchpriority={i < 6 ? 'high' : undefined}
-                    className="h-auto w-full"
+                    {...imagePriority(i)}
+                    className="h-auto w-full rounded-xs"                  
                   />
                 </div>
                 <h3 className="type-h4 mt-1">{a.title}</h3>
                 {a.medium && (
-                  <p className="type-caption text-muted-foreground">
+                  <p className="type-caption-sm text-muted-foreground">
                     {a.medium}
                     {a.year && ` · ${a.year}`}
                   </p>

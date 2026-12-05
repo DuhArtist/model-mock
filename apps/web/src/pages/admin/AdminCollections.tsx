@@ -27,7 +27,7 @@ export function AdminCollections() {
   }
 
   return (
-    <div className="p-6">
+    <div>
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Collections</h1>
         <button

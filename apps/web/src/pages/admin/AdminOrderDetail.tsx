@@ -106,23 +106,33 @@ export default function AdminOrderDetail() {
                 </tr>
               </thead>
               <tbody>
-                {order.items.map((item) => (
-                  <tr key={item.id} className="border-t border-border">
-                    <td className="px-4 py-2">
-                      <div className="flex items-center gap-2">
-                        {item.product.images[0] && (
-                          <img
-                            src={item.product.images[0]}
-                            alt={item.product.name}
-                            className="h-10 w-10 rounded object-cover"
-                          />
-                        )}
-                        <span className="type-body font-medium">{item.product.name}</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-2 type-body text-muted-foreground">
-                      {[item.variant.size, item.variant.color].filter(Boolean).join(' · ') || 'One size'}
-                    </td>
+  {order.items.map((item) => {
+    // After Phase Polish, product/variant can be null when they've been
+    // hard-deleted. Fall back to the snapshot stored on the order item.
+    const displayName = item.product?.name ?? item.productSnapshot.name;
+    const displayImage = item.product?.images[0] ?? item.productSnapshot.image ?? null;
+    const variantLabel =
+      item.variant
+        ? [item.variant.size, item.variant.color].filter(Boolean).join(' · ') || 'One size'
+        : item.productSnapshot.variantLabel ?? 'One size';
+
+    return (
+      <tr key={item.id} className="border-t border-border">
+        <td className="px-4 py-2">
+          <div className="flex items-center gap-2">
+            {displayImage && (
+              <img
+                src={displayImage}
+                alt={displayName}
+                className="h-10 w-10 rounded object-cover"
+              />
+            )}
+            <span className="type-body font-medium">{displayName}</span>
+          </div>
+        </td>
+        <td className="px-4 py-2 type-body text-muted-foreground">
+          {variantLabel}
+        </td>
                     <td className="px-4 py-2 type-body text-center">{item.quantity}</td>
                     <td className="px-4 py-2 type-body text-right">
                       ${(item.priceAtPurchase / 100).toFixed(2)}
@@ -131,7 +141,8 @@ export default function AdminOrderDetail() {
                       ${((item.priceAtPurchase * item.quantity) / 100).toFixed(2)}
                     </td>
                   </tr>
-                ))}
+                );
+                })}
               </tbody>
             </table>
             <div className="border-t border-border px-4 py-3 type-body">

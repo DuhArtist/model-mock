@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
@@ -17,15 +17,15 @@ import {
   useUpdateTrack,
   useDeleteTrack,
 } from '@/lib/queries/music';
-import { useUploadFile } from '@/lib/queries/uploads';
 import { TrackSubForm, type TrackDraft } from './TrackSubForm';
+import { RichTextEditor } from '@/components/ui/RichTextEditor';
+import { UploadButton } from '@/components/admin/UploadButton';
+import { ArtworkPicker } from '@/components/admin/ArtworkPicker';
 
 const inputClass =
   'flex h-10 w-full rounded-md border border-border bg-background px-3 py-2 type-body ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
-const textareaClass =
-  'flex min-h-[80px] w-full rounded-md border border-border bg-background px-3 py-2 type-body ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 
-type ReleaseFormValues = Omit<CreateMusicReleaseInput, 'tracks'>;
+type ReleaseFormValues = Omit<CreateMusicReleaseInput, 'tracks' | 'visualCompanionIds'>;
 
 type Props = {
   release: MusicRelease | null;
@@ -43,6 +43,7 @@ function errorMessage(err: unknown, fallback: string): string {
 function releaseToForm(r: MusicRelease | null): {
   values: ReleaseFormValues;
   tracks: TrackDraft[];
+  visualCompanionIds: string[];
 } {
   if (!r) {
     return {
@@ -53,7 +54,6 @@ function releaseToForm(r: MusicRelease | null): {
         coverImage: '',
         releaseDate: new Date().toISOString(),
         type: 'SINGLE',
-        sortOrder: 0,
         spotifyUrl: null,
         appleMusicUrl: null,
         bandcampUrl: null,
@@ -61,6 +61,7 @@ function releaseToForm(r: MusicRelease | null): {
         soundcloudUrl: null,
       },
       tracks: [],
+      visualCompanionIds: [],
     };
   }
 
@@ -84,7 +85,6 @@ function releaseToForm(r: MusicRelease | null): {
       coverImage: r.coverImage,
       releaseDate: r.releaseDate,
       type: r.type,
-      sortOrder: r.sortOrder,
       spotifyUrl: r.spotifyUrl,
       appleMusicUrl: r.appleMusicUrl,
       bandcampUrl: r.bandcampUrl,
@@ -92,6 +92,10 @@ function releaseToForm(r: MusicRelease | null): {
       soundcloudUrl: r.soundcloudUrl,
     },
     tracks,
+    visualCompanionIds:
+      (r as unknown as { visualCompanions?: { id: string }[] }).visualCompanions?.map(
+        (a) => a.id,
+      ) ?? [],
   };
 }
 
@@ -99,7 +103,6 @@ export function MusicReleaseFormModal({ release, onClose }: Props) {
   const isEdit = !!release;
   const releaseId = release?.id;
 
-  // In edit mode, fetch full release (with tracks) — list only returns partial data.
   const { data: fullRelease, isLoading: loadingDetail } = useMusicRelease(releaseId);
 
   const createRelease = useCreateMusicRelease();
@@ -107,42 +110,26 @@ export function MusicReleaseFormModal({ release, onClose }: Props) {
   const createTrack = useCreateTrack(releaseId ?? '');
   const updateTrack = useUpdateTrack(releaseId ?? '');
   const deleteTrack = useDeleteTrack(releaseId ?? '');
-  const upload = useUploadFile();
 
-  const [coverUploading, setCoverUploading] = useState(false);
   const [trackDrafts, setTrackDrafts] = useState<TrackDraft[]>([]);
   const [originalTracks, setOriginalTracks] = useState<TrackDraft[]>([]);
+  const [visualCompanionIds, setVisualCompanionIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
   const form = useForm<ReleaseFormValues>({
-    resolver: zodResolver(createMusicReleaseSchema.omit({ tracks: true })),
+    resolver: zodResolver(createMusicReleaseSchema.omit({ tracks: true, visualCompanionIds: true })),
     defaultValues: releaseToForm(null).values,
   });
 
-  // Populate form when detail arrives (edit mode) or immediately (create mode).
   useEffect(() => {
     const source = isEdit ? (fullRelease ?? null) : null;
-    if (isEdit && !fullRelease) return; // wait for detail
-    const { values, tracks } = releaseToForm(source);
+    if (isEdit && !fullRelease) return;
+    const { values, tracks, visualCompanionIds: vc } = releaseToForm(source);
     form.reset(values);
     setTrackDrafts(tracks);
     setOriginalTracks(tracks);
+    setVisualCompanionIds(vc);
   }, [isEdit, fullRelease, form]);
-
-  async function handleCoverUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setCoverUploading(true);
-    try {
-      const { url } = await upload.mutateAsync({ file, kind: 'image' });
-      form.setValue('coverImage', url, { shouldValidate: true });
-      toast.success('Cover image uploaded');
-    } catch (err) {
-      toast.error(errorMessage(err, 'Cover upload failed'));
-    } finally {
-      setCoverUploading(false);
-    }
-  }
 
   function addTrack() {
     const nextNumber =
@@ -195,26 +182,23 @@ export function MusicReleaseFormModal({ release, onClose }: Props) {
             lyrics: t.lyrics,
             credits: t.credits,
           })),
+          visualCompanionIds,
         });
         toast.success('Release created');
         onClose();
         return;
       }
 
-      await updateRelease.mutateAsync(values);
+      await updateRelease.mutateAsync({ ...values, visualCompanionIds });
 
-      const currentIds = new Set(
-        trackDrafts.filter((t) => t.id).map((t) => t.id!),
-      );
+      const currentIds = new Set(trackDrafts.filter((t) => t.id).map((t) => t.id!));
 
-      // Deletions
       for (const original of originalTracks) {
         if (original.id && !currentIds.has(original.id)) {
           await deleteTrack.mutateAsync(original.id);
         }
       }
 
-      // Creates + updates
       for (const draft of trackDrafts) {
         const payload = {
           title: draft.title,
@@ -241,7 +225,8 @@ export function MusicReleaseFormModal({ release, onClose }: Props) {
   });
 
   const currentCover = form.watch('coverImage');
-  const isBusy = saving || coverUploading || loadingDetail;
+  const description = form.watch('description') ?? '';
+  const isBusy = saving || loadingDetail;
 
   if (isEdit && loadingDetail) {
     return (
@@ -301,32 +286,21 @@ export function MusicReleaseFormModal({ release, onClose }: Props) {
 
             <div className="col-span-2">
               <label className="type-caption mb-1 block">Description</label>
-              <textarea
-                {...form.register('description')}
-                className={textareaClass}
-                rows={2}
+              <RichTextEditor
+                value={description}
+                onChange={(v) => form.setValue('description', v, { shouldValidate: true })}
+                placeholder="About this release…"
+                minHeight="100px"
               />
             </div>
 
             <div className="col-span-2">
               <label className="type-caption mb-1 block">Cover Image *</label>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleCoverUpload}
-                disabled={coverUploading}
-                className="block w-full type-body"
+              <UploadButton
+                kind="image"
+                value={currentCover || null}
+                onChange={(url) => form.setValue('coverImage', url, { shouldValidate: true })}
               />
-              {coverUploading && (
-                <p className="type-body mt-1 text-muted-foreground">Uploading…</p>
-              )}
-              {currentCover && (
-                <img
-                  src={currentCover}
-                  alt="Cover"
-                  className="mt-2 h-32 w-auto rounded border border-border object-cover"
-                />
-              )}
               {form.formState.errors.coverImage && (
                 <p className="type-caption mt-1 text-destructive">
                   {form.formState.errors.coverImage.message}
@@ -340,8 +314,7 @@ export function MusicReleaseFormModal({ release, onClose }: Props) {
                 type="date"
                 value={form.watch('releaseDate')?.slice(0, 10) ?? ''}
                 onChange={(e) => {
-                  const d = e.target.value; // "YYYY-MM-DD" or ""
-                  // Store as noon UTC — safely inside the chosen day in every timezone from UTC-12 to UTC+12.
+                  const d = e.target.value;
                   const iso = d ? `${d}T12:00:00.000Z` : new Date().toISOString();
                   form.setValue('releaseDate', iso, { shouldValidate: true });
                 }}
@@ -349,46 +322,23 @@ export function MusicReleaseFormModal({ release, onClose }: Props) {
               />
             </div>
 
-            <div>
-              <label className="type-caption mb-1 block">Sort Order</label>
-              <input
-                type="number"
-                {...form.register('sortOrder', {
-                  setValueAs: (v) => (v === '' ? 0 : Number(v)),
-                })}
-                className={inputClass}
-              />
-            </div>
-
             <div className="col-span-2">
               <label className="type-caption mb-1 block">Streaming Links</label>
               <div className="grid grid-cols-2 gap-2">
-                <input
-                  {...form.register('spotifyUrl')}
-                  className={inputClass}
-                  placeholder="Spotify"
-                />
-                <input
-                  {...form.register('appleMusicUrl')}
-                  className={inputClass}
-                  placeholder="Apple Music"
-                />
-                <input
-                  {...form.register('bandcampUrl')}
-                  className={inputClass}
-                  placeholder="Bandcamp"
-                />
-                <input
-                  {...form.register('youtubeUrl')}
-                  className={inputClass}
-                  placeholder="YouTube"
-                />
-                <input
-                  {...form.register('soundcloudUrl')}
-                  className={inputClass}
-                  placeholder="SoundCloud"
-                />
+                <input {...form.register('spotifyUrl')} className={inputClass} placeholder="Spotify" />
+                <input {...form.register('appleMusicUrl')} className={inputClass} placeholder="Apple Music" />
+                <input {...form.register('bandcampUrl')} className={inputClass} placeholder="Bandcamp" />
+                <input {...form.register('youtubeUrl')} className={inputClass} placeholder="YouTube" />
+                <input {...form.register('soundcloudUrl')} className={inputClass} placeholder="SoundCloud" />
               </div>
+            </div>
+
+            <div className="col-span-2">
+              <label className="type-caption mb-1 block">Visual Companions</label>
+              <ArtworkPicker
+                value={visualCompanionIds}
+                onChange={setVisualCompanionIds}
+              />
             </div>
           </div>
 

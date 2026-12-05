@@ -21,6 +21,8 @@
     --spacing-gutter: 1.5rem;
     --spacing-section: 4rem;
     --spacing-section-lg: 6rem;
+    --spacing-section-top-desktop: 2.8rem;
+    --spacing-section-top-mobile: 1.5rem;
 
     /* Phase 4 (4.1) — Shadows */
     --shadow-card: 0 1px 2px rgb(26 26 26 / 0.04), 0 4px 12px rgb(26 26 26 / 0.06);
@@ -130,6 +132,7 @@
     font-size: 1.125rem;           /* 18px */
     line-height: 1.6;
   }
+
   .type-caption {
     font-family: var(--font-sans);
     font-weight: 600;
@@ -139,6 +142,47 @@
     text-transform: uppercase;
     opacity: 0.7;
   }
+
+  .type-caption-nav {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    font-size: 0.74rem;            /* 12px */
+    line-height: 1.4;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.7;
+  }
+
+  .type-caption-accent {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    font-size: 0.65rem;            /* 12px */
+    line-height: 1.4;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.7;
+    color: #dc413c;
+  }
+
+  .type-caption-sm {
+    font-family: var(--font-sans);
+    font-weight: 520;
+    font-size: 0.58rem;            
+    line-height: .9;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.7;
+  }
+
+  @media (max-width: 640px) {   /* sm */
+  .type-caption {
+    font-size: 0.56rem;
+  }
+  .type-caption-sm {
+    font-size: 0.45rem;
+  }
+}
+
   /* Phase 4 (4.4) — Thin muted scrollbar for horizontal strips */
   .overflow-x-auto::-webkit-scrollbar {
     height: 6px;

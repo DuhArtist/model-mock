@@ -1,6 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
-import { ChevronDown } from 'lucide-react';
 
 interface NavDropdownProps {
   label: string;
@@ -13,18 +12,18 @@ interface NavDropdownProps {
  * - Closes on route change
  * - Closes on click outside
  * - Closes on Escape
- * - Chevron rotates when open (via [open] selector)
+ *
+ * The trigger uses `type-caption-accent` so it matches the site's
+ * accent color language — used uniformly by "Connect" and "Music Pages".
  */
 export function NavDropdown({ label, children }: NavDropdownProps) {
   const ref = useRef<HTMLDetailsElement>(null);
   const location = useLocation();
 
-  // Close on route change
   useEffect(() => {
     if (ref.current) ref.current.open = false;
   }, [location.pathname]);
 
-  // Close on click outside + Escape
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -47,8 +46,21 @@ export function NavDropdown({ label, children }: NavDropdownProps) {
 
   return (
     <details ref={ref} className="group/nav">
-      <summary className="type-caption flex cursor-pointer list-none items-center justify-between rounded-md px-3 py-1.5 text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+      <summary className="type-caption-accent flex cursor-pointer list-none items-center justify-between rounded-md px-3 py-1.5 transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
         {label}
+        <svg
+          className="size-3 shrink-0 transition-transform group-open/nav:rotate-180"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
       </summary>
       <div className="mt-1">{children}</div>
     </details>

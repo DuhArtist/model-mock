@@ -27,11 +27,10 @@ export function HomeArtStrip() {
         <div className="mb-2 flex items-end justify-between gap-4">
           <div>
             <h2 className="type-h3">Art</h2>
-            <p className="type-caption mb-1 text-muted-foreground">Original DuhArtist Pin-ups, Flower Girls, Subtles, and Collabs</p>
           </div>
           <Link
             to="/art"
-            className="type-body text-muted-foreground transition-colors hover:text-foreground"
+            className="type-caption-accent text-mute transition-colors hover:text-foreground"
           >
             View full gallery →
           </Link>

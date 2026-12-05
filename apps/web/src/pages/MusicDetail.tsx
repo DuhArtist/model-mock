@@ -185,26 +185,26 @@ export default function MusicDetail() {
         </div>
       )}
 
-      {release.artworks.length > 0 && (
+      {release.visualCompanions && release.visualCompanions.length > 0 && (
         <div className="mt-16">
-          <h2 className="type-h2 mb-6">Visual Companions</h2>
-          <div className="columns-2 gap-4 sm:columns-3 xl:columns-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
-            {release.artworks.map((a) => (
-              <Link key={a.id} to={`/art/${a.slug}`} className="block">
-                <div className="overflow-hidden bg-muted">
-                  <img
-                    src={cloudinaryGrid(a.imageUrl)}
-                    alt={a.title}
-                    loading="lazy"
-                    className="h-auto w-full"
-                  />
-                </div>
-                <p className="type-h4 mt-2">{a.title}</p>
-              </Link>
-            ))}
-          </div>
+        <h2 className="type-h2 mb-6">Visual Companions</h2>
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
+          {release.visualCompanions.map((a: { id: string; title: string; slug: string; imageUrl: string }) => (
+            <Link key={a.id} to={`/art/${a.slug}`} className="block">
+              <div className="overflow-hidden bg-muted">
+              <img
+                src={cloudinaryGrid(a.imageUrl)}
+                alt={a.title}
+                loading="lazy"
+                className="h-auto w-full"
+              />
+            </div>
+            <p className="type-h4 mt-2">{a.title}</p>
+            </Link>
+          ))}
         </div>
-      )}
+      </div>
+    )}
     </Container>
   );
 }

@@ -5,18 +5,19 @@ import {
   createArtworkSchema,
   updateArtworkSchema,
   paginatedMetaSchema,
+  reorderSchema,
   type Artwork,
   type ArtworkListQuery,
   type CreateArtworkInput,
   type UpdateArtworkInput,
 } from '@duhartist/shared';
 import { api } from '../api';
-import { artworkWithReleaseSchema, type ArtworkWithRelease } from '@duhartist/shared';
+import { artworkWithRelationsSchema, type ArtworkWithRelations } from '@duhartist/shared';
 
 
 // Response shapes — server returns { artwork } or { items, meta }
 const artworkResponseSchema = z.object({ artwork: artworkSchema });
-const artworkWithReleaseResponseSchema = z.object({ artwork: artworkWithReleaseSchema });
+const artworkWithRelationsResponseSchema = z.object({ artwork: artworkWithRelationsSchema });
 const artworkListResponseSchema = z.object({
   items: z.array(artworkSchema),
   meta: paginatedMetaSchema,
@@ -66,7 +67,8 @@ export function useArtworkBySlug(slug: string | undefined) {
     queryFn: async () => {
       if (!slug) throw new Error('No artwork slug');
       const res = await api.get(`/artworks/by-slug/${slug}`);
-      return artworkWithReleaseResponseSchema.parse(res.data).artwork;
+      console.log('[useArtworkBySlug] raw response:', res.data);
+      return artworkWithRelationsResponseSchema.parse(res.data).artwork;
     },
     enabled: !!slug,
   });
@@ -112,6 +114,19 @@ export function useDeleteArtwork() {
     },
     onSuccess: (id) => {
       qc.removeQueries({ queryKey: artworkKeys.detail(id) });
+      qc.invalidateQueries({ queryKey: artworkKeys.all });
+    },
+  });
+}
+
+export function useReorderArtworks() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (ids: string[]) => {
+      const payload = reorderSchema.parse({ ids });
+      await api.post('/artworks/reorder', payload);
+    },
+    onSuccess: () => {
       qc.invalidateQueries({ queryKey: artworkKeys.all });
     },
   });

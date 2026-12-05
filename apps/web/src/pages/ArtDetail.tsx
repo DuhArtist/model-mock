@@ -14,16 +14,30 @@ export default function ArtDetail() {
     );
   }
 
-  if (error || !artwork) {
-    return (
-      <Container size="default" className="py-12">
-        <h1 className="type-h1 mb-4">Artwork not found</h1>
-        <Link to="/art" className="type-body underline">
-          ← Back to all art
-        </Link>
-      </Container>
-    );
-  }
+  if (error) {
+  return (
+    <Container size="default" className="py-12">
+      <h1 className="type-h1 mb-4">Error loading artwork</h1>
+      <pre className="type-caption mb-6 whitespace-pre-wrap rounded bg-muted p-4 text-destructive">
+        {error instanceof Error ? error.message : String(error)}
+      </pre>
+      <Link to="/art" className="type-body underline">
+        ← Back to all art
+      </Link>
+    </Container>
+  );
+}
+
+if (!artwork) {
+  return (
+    <Container size="default" className="py-12">
+      <h1 className="type-h1 mb-4">Artwork not found</h1>
+      <Link to="/art" className="type-body underline">
+        ← Back to all art
+      </Link>
+    </Container>
+  );
+}
 
   return (
     <Container size="default" className="py-12">

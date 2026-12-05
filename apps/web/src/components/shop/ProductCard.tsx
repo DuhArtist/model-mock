@@ -18,9 +18,9 @@ export function ProductCard({ product, priority = false }: Props) {
   return (
     <Link
       to={`/shop/${product.slug}`}
-      className="group block overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-foreground/20 lift-on-hover"
+      className="group block overflow-hidden rounded-sm border border-border bg-card transition-colors hover:border-foreground/20 lift-on-hover"
     >
-      <div className="aspect-square overflow-hidden bg-muted">
+      <div className=" overflow-hidden bg-muted">
         {product.images[0] ? (
           <img
             src={product.images[0]}

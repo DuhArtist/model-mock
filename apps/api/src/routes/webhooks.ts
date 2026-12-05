@@ -22,6 +22,19 @@ type OrderWithJoinedItems = Prisma.OrderGetPayload<{
   };
 }>;
 
+/**
+ * Shape of the productSnapshot JSON column.
+ * Matches what's written to the DB in the checkout webhook below.
+ */
+type ProductSnapshot = {
+  name: string;
+  image: string | null;
+  variantLabel: string | null;
+  priceAtPurchase?: number;
+  productId?: string;
+  variantId?: string;
+};
+
 interface Payload {
   items: CartItem[];
   email: string;
@@ -69,9 +82,6 @@ router.post(
     const session = event.data.object as Stripe.Checkout.Session;
 
     // ---------- Idempotency FIRST: replay / retry short-circuit ----------
-    // Must run before the pendingCheckout lookup, because that row is deleted
-    // on successful order creation. Otherwise every replay 404s and Stripe
-    // retries forever.
     const existing = await prisma.order.findUnique({
       where: { stripeSessionId: session.id },
       select: { id: true, orderNumber: true },
@@ -96,9 +106,6 @@ router.post(
       select: { payload: true },
     });
     if (!pending) {
-      // Genuinely lost: no order exists for this session AND no pending row.
-      // Either the pending row was deleted out-of-band, or session.id was
-      // never created by our /create-session route.
       console.error(
         'PendingCheckout not found and no order exists — orphaned webhook',
         pendingId,
@@ -125,6 +132,7 @@ router.post(
 
     try {
       const order = await prisma.$transaction(async (tx) => {
+        // ---------- Inventory decrement ----------
         for (const line of payload.lineSnapshots) {
           const result = await tx.productVariant.updateMany({
             where: {
@@ -138,6 +146,18 @@ router.post(
             throw new SoldOutError(line.variantId, line.quantity);
           }
         }
+
+        // ---------- Fetch product images for the snapshot ----------
+        // We need one image per productId in the order. Rather than N
+        // queries, fetch all products at once and build a map.
+        const productIds = [...new Set(payload.lineSnapshots.map((l) => l.productId))];
+        const products = await tx.product.findMany({
+          where: { id: { in: productIds } },
+          select: { id: true, images: true },
+        });
+        const imageByProductId = new Map<string, string | null>(
+          products.map((p) => [p.id, p.images[0] ?? null]),
+        );
 
         return tx.order.create({
           data: {
@@ -162,6 +182,16 @@ router.post(
                 priceAtPurchase: line.unitPriceCents,
                 variantId: line.variantId,
                 productId: line.productId,
+                // Phase Polish: snapshot preserves product info even if
+                // the product/variant are hard-deleted later.
+                productSnapshot: {
+                  name: line.productName,
+                  image: imageByProductId.get(line.productId) ?? null,
+                  variantLabel: line.variantLabel || null,
+                  priceAtPurchase: line.unitPriceCents,
+                  productId: line.productId,
+                  variantId: line.variantId,
+                },
               })),
             },
           },
@@ -178,7 +208,6 @@ router.post(
 
       console.log(`Order ${order.orderNumber} created (${order.id})`);
 
-      // Best-effort cleanup of the now-consumed pending row.
       await prisma.pendingCheckout.delete({ where: { id: pendingId } }).catch((err) => {
         console.error('Failed to delete pendingCheckout after order create:', err);
       });
@@ -254,13 +283,15 @@ async function sendConfirmation(order: OrderWithJoinedItems): Promise<void> {
       createdAt: order.createdAt.toISOString(),
       updatedAt: order.updatedAt.toISOString(),
     },
-    items: order.items.map((item) => ({
-      quantity: item.quantity,
-      priceAtPurchase: item.priceAtPurchase,
-      productName: item.product.name,
-      variantLabel:
-        [item.variant.size, item.variant.color].filter(Boolean).join(' · ') || 'One size',
-    })),
+    items: order.items.map((item) => {
+      const snapshot = item.productSnapshot as unknown as ProductSnapshot;
+      return {
+        quantity: item.quantity,
+        priceAtPurchase: item.priceAtPurchase,
+        productName: snapshot.name,
+        variantLabel: snapshot.variantLabel ?? 'One size',
+      };
+    }),
     shippingAddress: order.shippingAddress as SendableOrder['shippingAddress'],
   };
 

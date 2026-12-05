@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import { Shell } from '@/components/layout/Shell';
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
 import { AdminShell } from '@/components/layout/AdminShell';
@@ -21,7 +21,6 @@ const AdminLogin       = lazy(() => import('@/pages/AdminLogin'));
 const AdminDashboard   = lazy(() => import('@/pages/AdminDashboard'));
 const AdminArtworks    = lazy(() => import('@/pages/admin/AdminArtworks').then(m => ({ default: m.AdminArtworks })));
 const AdminMusic       = lazy(() => import('@/pages/admin/AdminMusic').then(m => ({ default: m.AdminMusic })));
-const AdminCollections = lazy(() => import('@/pages/admin/AdminCollections').then(m => ({ default: m.AdminCollections })));
 const AdminOrders      = lazy(() => import('@/pages/admin/AdminOrders'));
 const AdminOrderDetail = lazy(() => import('@/pages/admin/AdminOrderDetail'));
 const AdminProducts    = lazy(() => import('@/pages/admin/AdminProducts'));
@@ -62,7 +61,7 @@ function App() {
         >
           <Route index element={<AdminDashboard />} />
           <Route path="artworks" element={<AdminArtworks />} />
-          <Route path="collections" element={<AdminCollections />} />
+          <Route path="collections" element={<Navigate to="/admin/artworks?tab=collections" replace />} />
           <Route path="messages" element={<AdminMessages />} />
           <Route path="music" element={<AdminMusic />} />
           <Route path="orders" element={<AdminOrders />} />

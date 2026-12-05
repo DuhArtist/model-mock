@@ -7,6 +7,8 @@ import {
   createTrackSchema,
   updateMusicReleaseSchema,
   paginatedMetaSchema,
+  musicReleaseWithRelationsSchema,
+  reorderSchema,
   type MusicRelease,
   type Track,
   type MusicListQuery,
@@ -15,8 +17,6 @@ import {
   type UpdateMusicReleaseInput,
 } from '@duhartist/shared';
 import { api } from '../api';
-import { musicReleaseWithRelationsSchema } from '@duhartist/shared';
-
 
 // Response shapes
 const releaseResponseSchema = z.object({ release: musicReleaseSchema });
@@ -32,6 +32,9 @@ const trackResponseSchema = z.object({ track: trackSchema });
 const releaseWithRelationsResponseSchema = z.object({
   release: musicReleaseWithRelationsSchema,
 });
+const musicReleaseWithRelationsResponseSchema = z.object({
+  release: musicReleaseWithRelationsSchema,
+});
 
 export type MusicReleaseListResponse = z.infer<typeof releaseListResponseSchema>;
 
@@ -45,6 +48,7 @@ export const musicKeys = {
 export const musicKeysBySlug = {
   detail: (slug: string) => ['music', 'by-slug', slug] as const,
 };
+
 // ─── Releases ──────────────────────────────────────────────
 export function useMusicReleases(
   query: MusicListQuery = { page: 1, limit: 20 },
@@ -60,11 +64,11 @@ export function useMusicReleases(
 
 export function useMusicRelease(id: string | undefined) {
   return useQuery({
-    queryKey: id ? musicKeys.detail(id) : ['music', 'detail', 'none'],
+    queryKey: ['music-releases', 'detail', id],
     queryFn: async () => {
       if (!id) throw new Error('No release id');
       const res = await api.get(`/music-releases/${id}`);
-      return releaseResponseSchema.parse(res.data).release;
+      return musicReleaseWithRelationsResponseSchema.parse(res.data).release;
     },
     enabled: !!id,
   });
@@ -172,6 +176,19 @@ export function useDeleteTrack(releaseId: string) {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: musicKeys.detail(releaseId) });
+    },
+  });
+}
+
+export function useReorderMusicReleases() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (ids: string[]) => {
+      const payload = reorderSchema.parse({ ids });
+      await api.post('/music-releases/reorder', payload);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: musicKeys.all });
     },
   });
 }
