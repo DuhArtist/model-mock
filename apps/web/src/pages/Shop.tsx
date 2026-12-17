@@ -5,8 +5,15 @@ import { Container } from '@/components/layout/Container';
 import { ProductCard } from '@/components/shop/ProductCard';
 import { FilterButtons } from '@/components/home/FilterButtons';
 
+/**
+ * Featured is a pseudo-category — filters on `isFeatured === true`
+ * (not a value in productCategorySchema). It's the default on page load.
+ */
+type ShopFilter = 'featured' | ProductCategory | null;
+
 const FILTER_OPTIONS = [
   { value: null, label: 'All' },
+  { value: 'featured', label: 'Featured' },
   ...productCategorySchema.options.map((c) => ({
     value: c,
     label: c.charAt(0) + c.slice(1).toLowerCase(),
@@ -14,7 +21,13 @@ const FILTER_OPTIONS = [
 ];
 
 export default function Shop() {
-  const [category, setCategory] = useState<ProductCategory | null>(null);
+  const [filter, setFilter] = useState<ShopFilter>('featured');
+
+  const query = useMemo(() => {
+    if (filter === 'featured') return { featured: true as const };
+    if (filter === null) return {};
+    return { category: filter };
+  }, [filter]);
 
   const {
     data,
@@ -23,19 +36,25 @@ export default function Shop() {
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
-  } = useShopInfinite({ category: category ?? undefined });
+  } = useShopInfinite(query);
 
   const products = useMemo(
     () => data?.pages.flatMap((p) => p.products) ?? [],
     [data],
   );
 
-  const activeLabel = category
-    ? category.charAt(0) + category.slice(1).toLowerCase()
-    : 'All';
+  const activeLabel =
+    filter === 'featured'
+      ? 'Featured'
+      : filter
+        ? filter.charAt(0) + filter.slice(1).toLowerCase()
+        : 'All';
 
   return (
-    <Container size="default" className="py-section">
+    <Container
+      size="default"
+      className="pt-(--spacing-section-top-mobile) sm:pt-(--spacing-section-top-desktop) pb-section"
+    >
       <h1 className="type-h2">Shop</h1>
       <p className="type-caption mb-4 text-muted-foreground">{activeLabel}</p>
       <p className="type-body-lg mb-8 text-muted-foreground">
@@ -45,9 +64,9 @@ export default function Shop() {
       <div className="mb-8">
         <FilterButtons
           options={FILTER_OPTIONS}
-          value={category}
-          onChange={(v) => setCategory(v as ProductCategory | null)}
-          aria-label="Filter shop by category"
+          value={filter}
+          onChange={(v) => setFilter(v as ShopFilter)}
+          aria-label="Filter shop"
         />
       </div>
 
@@ -61,7 +80,7 @@ export default function Shop() {
 
       {!isLoading && !error && products.length === 0 && (
         <p className="type-body text-muted-foreground">
-          Nothing here yet{category ? ` in ${category.toLowerCase()}` : ''}.
+          Nothing here yet{filter ? ` in ${activeLabel.toLowerCase()}` : ''}.
         </p>
       )}
 

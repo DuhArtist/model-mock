@@ -1,11 +1,11 @@
 import { Router } from 'express';
-import type { Response, NextFunction } from 'express';
 import {
   productCreateSchema,
   productUpdateSchema,
   productVariantCreateSchema,
   productVariantUpdateSchema,
   productListQuerySchema,
+  reorderSchema,
   type ProductListQuery,
 } from '@duhartist/shared';
 import { prisma } from '../lib/prisma.js';
@@ -23,7 +23,7 @@ const router = Router();
  * GET /api/products
  * Public: only active products (with active variants included).
  * Admin: everything, filterable by ?active=false.
- * Query: page, limit, category, active, search
+ * Query: page, limit, category, active, featured, search
  */
 router.get('/', optionalAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
@@ -44,6 +44,7 @@ router.get('/', optionalAuth, async (req: AuthenticatedRequest, res, next) => {
     const where = {
       ...activeFilter,
       ...(q.category ? { category: q.category } : {}),
+      ...(q.featured ? { isFeatured: true } : {}),
       ...(q.search
         ? {
             OR: [
@@ -78,8 +79,7 @@ router.get('/', optionalAuth, async (req: AuthenticatedRequest, res, next) => {
 
 /**
  * GET /api/products/by-slug/:slug
- * Public — used by /shop/:slug detail page.
- * Inactive products hidden from anonymous.
+ * Includes related products (public-safe fields only).
  */
 router.get('/by-slug/:slug', optionalAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
@@ -89,6 +89,16 @@ router.get('/by-slug/:slug', optionalAuth, async (req: AuthenticatedRequest, res
         variants: {
           where: isAdmin(req) ? undefined : { active: true },
           orderBy: { createdAt: 'asc' },
+        },
+        relatedTo: {
+          where: { active: true },
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            basePrice: true,
+            images: true,
+          },
         },
       },
     });
@@ -108,13 +118,16 @@ router.get('/by-slug/:slug', optionalAuth, async (req: AuthenticatedRequest, res
 
 /**
  * GET /api/products/:id
- * Same visibility rule as by-slug.
+ * Admin editing needs relatedTo (as ids) for the form.
  */
 router.get('/:id', optionalAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
     const product = await prisma.product.findUnique({
       where: { id: req.params.id },
-      include: { variants: { orderBy: { createdAt: 'asc' } } },
+      include: {
+        variants: { orderBy: { createdAt: 'asc' } },
+        relatedTo: { select: { id: true } },
+      },
     });
     if (!product) {
       res.status(404).json({ error: 'Product not found' });
@@ -132,7 +145,13 @@ router.get('/:id', optionalAuth, async (req: AuthenticatedRequest, res, next) =>
 
 /**
  * POST /api/products  (admin)
- * Accepts nested variants; creates them in the same transaction.
+ *
+ * Sort semantics: new product becomes #1 globally. All existing shift down.
+ * Variants are created only for APPAREL/CANVAS/NOVELTY (the admin form
+ * enforces this). PRINT/DIGITAL get a synthetic "default" variant via a
+ * separate call to POST /:id/variants after create — see ProductFormModal.
+ * For DIGITAL: `digitalFiles` required (can be empty, but user should have one).
+ * For PRINT: `inventoryCount` required (can be 0).
  */
 router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
   try {
@@ -143,37 +162,80 @@ router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
     }
     const data = parsed.data;
 
-    // SKU uniqueness within payload (Prisma would also reject, but a clean 400 beats a 500)
-    const skus = data.variants.map((v) => v.sku);
-    if (new Set(skus).size !== skus.length) {
-      res.status(400).json({ error: 'Duplicate SKUs in variants array' });
+    // Variant category validation — non-variant categories (PRINT/DIGITAL)
+    // should not receive variant payloads in the create call. They get a
+    // default variant afterward via POST /:id/variants.
+    const usesVariants =
+      data.category === 'APPAREL' ||
+      data.category === 'CANVAS' ||
+      data.category === 'NOVELTY';
+
+    if (usesVariants) {
+      const skus = data.variants.map((v) => v.sku);
+      if (new Set(skus).size !== skus.length) {
+        res.status(400).json({ error: 'Duplicate SKUs in variants array' });
+        return;
+      }
+    } else if (data.variants.length > 0) {
+      res.status(400).json({
+        error: `Category ${data.category} cannot have variants in the create payload`,
+      });
       return;
     }
 
-    const product = await prisma.product.create({
-      data: {
-        name: data.name,
-        slug: data.slug,
-        description: data.description ?? null,
-        category: data.category,
-        basePrice: data.basePrice,
-        images: data.images,
-        active: data.active,
-        sortOrder: data.sortOrder,
-        variants: data.variants.length
-          ? {
-              create: data.variants.map((v) => ({
-                sku: v.sku,
-                size: v.size ?? null,
-                color: v.color ?? null,
-                price: v.price ?? null,
-                inventory: v.inventory,
-                active: v.active,
-              })),
-            }
-          : undefined,
-      },
-      include: { variants: true },
+    // Related product existence
+    if (data.relatedProductIds && data.relatedProductIds.length > 0) {
+      const found = await prisma.product.findMany({
+        where: { id: { in: data.relatedProductIds } },
+        select: { id: true },
+      });
+      if (found.length !== data.relatedProductIds.length) {
+        res.status(400).json({ error: 'One or more relatedProductIds do not exist' });
+        return;
+      }
+    }
+
+    const product = await prisma.$transaction(async (tx) => {
+      await tx.product.updateMany({
+        where: { sortOrder: { gte: 1 } },
+        data: { sortOrder: { increment: 1 } },
+      });
+
+      return tx.product.create({
+        data: {
+          name: data.name,
+          slug: data.slug,
+          description: data.description ?? null,
+          category: data.category,
+          basePrice: data.basePrice,
+          images: data.images,
+          active: data.active,
+          sortOrder: 1,
+          isFeatured: data.isFeatured ?? false,
+          digitalFiles: data.digitalFiles ?? [],
+          inventoryCount: data.inventoryCount ?? null,
+          etsyUrl: data.etsyUrl ?? null,
+          gumroadUrl: data.gumroadUrl ?? null,
+          variants:
+            usesVariants && data.variants.length
+              ? {
+                  create: data.variants.map((v) => ({
+                    sku: v.sku,
+                    size: v.size ?? null,
+                    color: v.color ?? null,
+                    price: v.price ?? null,
+                    inventory: v.inventory,
+                    active: v.active,
+                  })),
+                }
+              : undefined,
+          relatedTo:
+            data.relatedProductIds && data.relatedProductIds.length > 0
+              ? { connect: data.relatedProductIds.map((id) => ({ id })) }
+              : undefined,
+        },
+        include: { variants: true, relatedTo: { select: { id: true } } },
+      });
     });
 
     res.status(201).json({ product });
@@ -184,7 +246,7 @@ router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
 
 /**
  * PATCH /api/products/:id  (admin)
- * Scalar fields only — variants are managed via /:id/variants endpoints.
+ * Scalar fields + related products. Variants via their own sub-resource.
  */
 router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
   try {
@@ -200,10 +262,32 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
       return;
     }
 
+    if (parsed.data.relatedProductIds && parsed.data.relatedProductIds.length > 0) {
+      const found = await prisma.product.findMany({
+        where: { id: { in: parsed.data.relatedProductIds } },
+        select: { id: true },
+      });
+      if (found.length !== parsed.data.relatedProductIds.length) {
+        res.status(400).json({ error: 'One or more relatedProductIds do not exist' });
+        return;
+      }
+    }
+
+    const { relatedProductIds, ...rest } = parsed.data;
+
     const product = await prisma.product.update({
       where: { id: req.params.id },
-      data: parsed.data,
-      include: { variants: true },
+      data: {
+        ...rest,
+        ...(relatedProductIds !== undefined
+          ? {
+              relatedTo: {
+                set: relatedProductIds.map((id) => ({ id })),
+              },
+            }
+          : {}),
+      },
+      include: { variants: true, relatedTo: { select: { id: true } } },
     });
 
     res.json({ product });
@@ -213,28 +297,60 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
 });
 
 /**
+ * POST /api/products/reorder  (admin)
+ */
+router.post('/reorder', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const parsed = reorderSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid body', issues: parsed.error.issues });
+      return;
+    }
+    const { ids } = parsed.data;
+
+    const found = await prisma.product.findMany({
+      where: { id: { in: ids } },
+      select: { id: true },
+    });
+    if (found.length !== ids.length) {
+      res.status(400).json({ error: 'One or more ids do not exist' });
+      return;
+    }
+
+    await prisma.$transaction(
+      ids.map((id, index) =>
+        prisma.product.update({
+          where: { id },
+          data: { sortOrder: index + 1 },
+        }),
+      ),
+    );
+
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * DELETE /api/products/:id  (admin)
- * Cascades to variants (Prisma onDelete: Cascade).
- * OrderItems reference this product — Prisma will reject with a FK error.
- * Returning 409 so the admin UI can explain "product has orders".
  */
 router.delete('/:id', requireAuth, requireAdmin, async (req, res, next) => {
   try {
-    const existing = await prisma.product.findUnique({
-      where: { id: req.params.id },
-      include: { _count: { select: { orderItems: true } } },
-    });
+    const existing = await prisma.product.findUnique({ where: { id: req.params.id } });
     if (!existing) {
       res.status(404).json({ error: 'Product not found' });
       return;
     }
-    if (existing._count.orderItems > 0) {
-      res.status(409).json({
-        error: 'Product has associated orders and cannot be deleted. Set active=false instead.',
+
+    await prisma.$transaction(async (tx) => {
+      await tx.product.delete({ where: { id: req.params.id } });
+      await tx.product.updateMany({
+        where: { sortOrder: { gt: existing.sortOrder } },
+        data: { sortOrder: { decrement: 1 } },
       });
-      return;
-    }
-    await prisma.product.delete({ where: { id: req.params.id } });
+    });
+
     res.status(204).send();
   } catch (err) {
     next(err);
@@ -242,11 +358,16 @@ router.delete('/:id', requireAuth, requireAdmin, async (req, res, next) => {
 });
 
 // ------------------------------------------------------------
-// Variant sub-resource  (mirrors music-releases/:id/tracks/:trackId)
+// Variant sub-resource
 // ------------------------------------------------------------
 
 /**
  * POST /api/products/:id/variants  (admin)
+ *
+ * Allowed on ANY category. Variant-based categories (APPAREL/CANVAS/NOVELTY)
+ * expose the variant in the picker; PRINT/DIGITAL carry a single hidden
+ * "default" variant so the checkout pipeline (which keys on variantId) works
+ * unchanged.
  */
 router.post('/:id/variants', requireAuth, requireAdmin, async (req, res, next) => {
   try {
@@ -255,17 +376,14 @@ router.post('/:id/variants', requireAuth, requireAdmin, async (req, res, next) =
       res.status(400).json({ error: 'Invalid body', issues: parsed.error.issues });
       return;
     }
-
-    // FIX: narrow req.params.id before use. Express types it as string | undefined.
     const productId = req.params.id;
     if (!productId) {
       res.status(400).json({ error: 'Product id is required' });
       return;
     }
-
     const product = await prisma.product.findUnique({
       where: { id: productId },
-      select: { id: true },
+      select: { id: true, category: true },
     });
     if (!product) {
       res.status(404).json({ error: 'Product not found' });
@@ -281,9 +399,6 @@ router.post('/:id/variants', requireAuth, requireAdmin, async (req, res, next) =
   }
 });
 
-/**
- * PATCH /api/products/:id/variants/:variantId  (admin)
- */
 router.patch(
   '/:id/variants/:variantId',
   requireAuth,
@@ -295,7 +410,6 @@ router.patch(
         res.status(400).json({ error: 'Invalid body', issues: parsed.error.issues });
         return;
       }
-
       const existing = await prisma.productVariant.findFirst({
         where: { id: req.params.variantId, productId: req.params.id },
       });
@@ -303,7 +417,6 @@ router.patch(
         res.status(404).json({ error: 'Variant not found on this product' });
         return;
       }
-
       const variant = await prisma.productVariant.update({
         where: { id: req.params.variantId },
         data: parsed.data,
@@ -315,10 +428,6 @@ router.patch(
   },
 );
 
-/**
- * DELETE /api/products/:id/variants/:variantId  (admin)
- * Variants referenced by orderItems cannot be deleted (FK from OrderItem).
- */
 router.delete(
   '/:id/variants/:variantId',
   requireAuth,
@@ -327,16 +436,9 @@ router.delete(
     try {
       const existing = await prisma.productVariant.findFirst({
         where: { id: req.params.variantId, productId: req.params.id },
-        include: { _count: { select: { orderItems: true } } },
       });
       if (!existing) {
         res.status(404).json({ error: 'Variant not found on this product' });
-        return;
-      }
-      if (existing._count.orderItems > 0) {
-        res.status(409).json({
-          error: 'Variant has associated orders and cannot be deleted. Set active=false instead.',
-        });
         return;
       }
       await prisma.productVariant.delete({ where: { id: req.params.variantId } });

@@ -14,12 +14,26 @@ export function renderOrderConfirmationHtml(details: SendableOrder): string {
   const { order, items, shippingAddress } = details;
 
   const rows = items
-    .map(
-      (item) => `
+  .map((item) => {
+    const downloadsBlock =
+      item.digitalDownloads && item.digitalDownloads.length > 0
+        ? `<div style="margin-top: 6px; font-size: 13px;">
+             <strong>Your downloads (expire in 24 hours):</strong><br>
+             ${item.digitalDownloads
+               .map(
+                 (url, i) =>
+                   `<a href="${url}" style="color: #111; text-decoration: underline;">Download ${i + 1}</a>`,
+               )
+               .join(' · ')}
+           </div>`
+        : '';
+
+    return `
       <tr>
         <td style="padding: 8px 0; border-bottom: 1px solid #e5e5e5;">
           ${item.productName}
           <span style="color: #888; font-size: 13px;">(${item.variantLabel})</span>
+          ${downloadsBlock}
         </td>
         <td style="padding: 8px 0; border-bottom: 1px solid #e5e5e5; text-align: center;">
           ${item.quantity}
@@ -27,9 +41,9 @@ export function renderOrderConfirmationHtml(details: SendableOrder): string {
         <td style="padding: 8px 0; border-bottom: 1px solid #e5e5e5; text-align: right;">
           ${formatMoney(item.priceAtPurchase * item.quantity)}
         </td>
-      </tr>`,
-    )
-    .join('');
+      </tr>`;
+  })
+  .join('');
 
   const addressLines = [
     shippingAddress.line1,

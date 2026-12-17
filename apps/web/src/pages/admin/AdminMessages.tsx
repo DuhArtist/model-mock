@@ -111,6 +111,14 @@ function MessageRow({
   const del = useDeleteContactMessage();
   const [confirming, setConfirming] = useState(false);
 
+  // Proton Mail compose deep link — opens Proton in the browser with the
+  // recipient + subject prefilled. Works when the admin is logged into
+  // iamduhartist@pm.me in the same browser.
+  const protonComposeUrl =
+    `https://mail.proton.me/u/0/inbox?action=compose` +
+    `&to=${encodeURIComponent(message.email)}` +
+    `&subject=${encodeURIComponent(`Re: ${message.subject ?? ''}`)}`;
+
   function handleToggle() {
     if (!expanded && message.readAt === null) {
       update.mutate(
@@ -167,6 +175,14 @@ function MessageRow({
         <div className="border-t px-4 py-4 text-sm">
           <p className="whitespace-pre-wrap">{message.message}</p>
           <div className="mt-4 flex flex-wrap gap-2">
+            <a
+              href={protonComposeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded border px-3 py-1 text-xs hover:bg-muted"
+            >
+              Reply in Proton
+            </a>
             <a
               href={`mailto:${message.email}?subject=Re: ${encodeURIComponent(message.subject ?? '')}`}
               className="rounded border px-3 py-1 text-xs hover:bg-muted"

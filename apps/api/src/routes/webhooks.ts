@@ -8,14 +8,37 @@ import { alertOrderFailure } from '../lib/alerts.js';
 import { OrderStatus } from '../generated/prisma/client.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { ShippingAddress, CartItem } from '@duhartist/shared';
+import { v2 as cloudinary } from 'cloudinary';
 
 const router = Router();
+
+/**
+ * Generate a 24-hour signed download URL for a digital file.
+ * Returns null if Cloudinary config is missing.
+ */
+function getSignedUrl(publicId: string): string | null {
+  try {
+    // Cloudinary public_id may not include the extension — extract it from the URL
+    // if the caller passes the full URL.
+    const id = publicId.startsWith('http')
+      ? publicId.replace(/^.*\/upload\//, '').replace(/\.[a-z]+$/i, '')
+      : publicId;
+
+    return cloudinary.utils.private_download_url(id, 'auto', {
+      expires_at: Math.floor(Date.now() / 1000) + 60 * 60 * 24,
+    });
+  } catch (err) {
+    console.error('Failed to sign Cloudinary URL:', err);
+    return null;
+  }
+}
+
 
 type OrderWithJoinedItems = Prisma.OrderGetPayload<{
   include: {
     items: {
       include: {
-        product: { select: { id: true; name: true; slug: true; images: true } };
+        product: { select: { id: true; name: true; slug: true; images: true; category: true } };
         variant: { select: { id: true; sku: true; size: true; color: true } };
       };
     };
@@ -198,7 +221,7 @@ router.post(
           include: {
             items: {
               include: {
-                product: { select: { id: true, name: true, slug: true, images: true } },
+                product: { select: { id: true, name: true, slug: true, images: true, category: true } },
                 variant: { select: { id: true, sku: true, size: true, color: true } },
               },
             },
@@ -276,6 +299,35 @@ function isPrismaUniqueViolation(err: unknown): boolean {
 async function sendConfirmation(order: OrderWithJoinedItems): Promise<void> {
   const { items: _items, ...orderRest } = order;
 
+  // For digital products, fetch each product's digitalFiles and sign them.
+  // Build a map: orderItem.id -> signedUrls[]
+  const digitalDownloadsByItemId = new Map<string, string[]>();
+
+  const digitalProductIds = [
+    ...new Set(
+      order.items
+        .filter((item) => item.product?.category === 'DIGITAL')
+        .map((item) => item.productId!)
+        .filter(Boolean),
+    ),
+  ];
+
+  if (digitalProductIds.length > 0) {
+    const digitalProducts = await prisma.product.findMany({
+      where: { id: { in: digitalProductIds } },
+      select: { id: true, digitalFiles: true },
+    });
+    const byId = new Map(digitalProducts.map((p) => [p.id, p.digitalFiles]));
+
+    for (const item of order.items) {
+      if (item.product?.category === 'DIGITAL' && item.productId) {
+        const files = byId.get(item.productId) ?? [];
+        const signed = files.map(getSignedUrl).filter((u): u is string => !!u);
+        digitalDownloadsByItemId.set(item.id, signed);
+      }
+    }
+  }
+
   const sendable: SendableOrder = {
     order: {
       ...orderRest,
@@ -285,11 +337,13 @@ async function sendConfirmation(order: OrderWithJoinedItems): Promise<void> {
     },
     items: order.items.map((item) => {
       const snapshot = item.productSnapshot as unknown as ProductSnapshot;
+      const digitalDownloads = digitalDownloadsByItemId.get(item.id);
       return {
         quantity: item.quantity,
         priceAtPurchase: item.priceAtPurchase,
         productName: snapshot.name,
         variantLabel: snapshot.variantLabel ?? 'One size',
+        digitalDownloads, // undefined = not a digital item; string[] = download links
       };
     }),
     shippingAddress: order.shippingAddress as SendableOrder['shippingAddress'],

@@ -58,10 +58,10 @@ export default function Music() {
   );
 
   return (
-    <Container size="default" className="py-section">
-      <h1 className="type-display mb-2">Music</h1>
-      <p className="type-caption mb-8 text-muted-foreground">
-        {type ? TYPE_LABELS[type] : 'All'}
+    <Container size="default" className="pt-(--spacing-section-top-mobile) sm:pt-(--spacing-section-top-desktop) pb-section">
+      <h1 className="type-h2">Music</h1>
+      <p className="type-caption mb-4 text-muted-foreground">
+        {type ? TYPE_LABELS[type] : 'The Latest in DuhArtist Sound'}
       </p>
 
       {latestRelease && (
@@ -134,7 +134,11 @@ export default function Music() {
           </div>
           <HorizontalStrip>
             {grouped[t]?.map((r, i) => (
-              <Link key={r.id} to={`/music/${r.slug}`} className="group block w-[220px]">
+              <Link
+                key={r.id}
+                to={`/music/${r.slug}`}
+                className="group block w-[220px]"
+              >
                 <div className="aspect-square overflow-hidden bg-muted">
                   <RevealImage
                     src={r.coverImage}

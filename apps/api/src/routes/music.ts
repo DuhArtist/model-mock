@@ -88,6 +88,9 @@ router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
       where: { slug: req.params.slug },
       include: {
         tracks: { orderBy: { trackNumber: 'asc' } },
+        visualCompanions: {
+          select: { id: true, title: true, slug: true, imageUrl: true },
+        },
         artworks: {
           where: { available: true },
           select: {

@@ -7,12 +7,25 @@ export type SendableOrderItem = {
   priceAtPurchase: number;
   productName: string;
   variantLabel: string;
+  digitalDownloads?: string[];
 };
 
 export type SendableOrder = {
-  order: Order;
+  order: {
+    orderNumber: string;
+    email: string;
+    customerName: string;
+    subtotalCents: number;
+    shippingCents: number;
+    taxCents: number;
+    totalCents: number;
+    shippingAddress: { line1: string; line2?: string | null; city: string; state: string; zip: string; country: string };
+    createdAt: string;
+    updatedAt: string;
+    [key: string]: unknown;
+  };
   items: SendableOrderItem[];
-  shippingAddress: Order['shippingAddress'];
+  shippingAddress: { line1: string; line2?: string | null; city: string; state: string; zip: string; country: string };
 };
 
 export async function sendOrderConfirmation(details: SendableOrder): Promise<void> {

@@ -19,6 +19,19 @@ const htmlStringSchema = z
 // Product
 // ============================================================
 
+/**
+ * Slim related-product shape returned in `relatedTo` on the by-slug response.
+ * Only the fields the Related Products grid needs — no variants, no description.
+ */
+export const relatedProductSchema = z.object({
+  id: z.string(),
+  name: z.string().optional(),
+  slug: z.string().optional(),
+  basePrice: z.number().int().nonnegative().optional(),
+  images: z.array(z.string().url()).optional(),
+});
+export type RelatedProduct = z.infer<typeof relatedProductSchema>;
+
 export const productSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -71,10 +84,18 @@ export type ProductVariantUpdate = z.infer<typeof productVariantUpdateSchema>;
 
 export const productWithVariantsSchema = productSchema.extend({
   variants: z.array(productVariantSchema),
+  /**
+   * Related products — populated by GET /products/by-slug/:slug.
+   * `relatedTo` is the products THIS product points at (Prisma self-relation).
+   * Optional because list/admin endpoints don't include it.
+   */
+  relatedTo: z.array(relatedProductSchema).optional(),
 });
 export type ProductWithVariants = z.infer<typeof productWithVariantsSchema>;
 
 // Shape returned by GET /api/products/by-slug/:slug — includes related products.
+// (Legacy alias — the by-slug response uses `relatedTo`, which is now on
+// productWithVariantsSchema. Kept for any consumer still using this name.)
 export const productWithRelationsSchema = productWithVariantsSchema.extend({
   relatedProducts: z
     .array(
@@ -126,7 +147,7 @@ export type ProductUpdate = z.infer<typeof productUpdateSchema>;
 export const productListQuerySchema = z.object({
   category: productCategorySchema.optional(),
   active: z.coerce.boolean().optional(),
-  featured: z.coerce.boolean().optional(), // NEW — ?featured=true
+  featured: z.coerce.boolean().optional(), // ?featured=true
   search: z.string().optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { toast } from 'sonner';
 import {
   productCategorySchema,
@@ -6,8 +6,10 @@ import {
   type ProductWithVariants,
 } from '@duhartist/shared';
 import { useProducts } from '@/lib/queries/products';
-import { useDeleteProduct } from '@/lib/queries/products-admin';
+import { useDeleteProduct, useReorderProducts } from '@/lib/queries/products-admin';
 import { ProductFormModal } from '@/components/admin/ProductFormModal';
+import { DragSortableTable } from '@/components/admin/DragSortableTable';
+import { cn } from '@/lib/utils';
 
 export default function AdminProducts() {
   const [category, setCategory] = useState<ProductCategory | undefined>();
@@ -20,8 +22,15 @@ export default function AdminProducts() {
     category,
     search: search || undefined,
     limit: 100,
+    active: undefined, // admin sees all
   });
   const deleteMutation = useDeleteProduct();
+  const reorderMutation = useReorderProducts();
+
+  const products = data?.products ?? [];
+
+  const [ordered, setOrdered] = useState<ProductWithVariants[] | null>(null);
+  const displayItems = useMemo(() => ordered ?? products, [ordered, products]);
 
   function openCreate() {
     setEditingProduct(null);
@@ -36,6 +45,7 @@ export default function AdminProducts() {
   function closeModal() {
     setModalOpen(false);
     setEditingProduct(null);
+    setOrdered(null);
   }
 
   async function confirmDelete() {
@@ -44,12 +54,27 @@ export default function AdminProducts() {
       await deleteMutation.mutateAsync(pendingDelete.id);
       toast.success('Product deleted');
       setPendingDelete(null);
+      setOrdered(null);
     } catch (err) {
       const msg =
         (err as { response?: { data?: { error?: string } } })?.response?.data?.error ??
         (err instanceof Error ? err.message : 'Delete failed');
       toast.error(msg);
       setPendingDelete(null);
+    }
+  }
+
+  async function handleReorder(ids: string[]) {
+    const newOrder = ids
+      .map((id) => displayItems.find((p) => p.id === id))
+      .filter((p): p is ProductWithVariants => !!p);
+    setOrdered(newOrder);
+    try {
+      await reorderMutation.mutateAsync(ids);
+      toast.success('Order saved');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Reorder failed');
+      setOrdered(null);
     }
   }
 
@@ -67,24 +92,26 @@ export default function AdminProducts() {
 
       <div className="mb-4 flex flex-wrap gap-2">
         <button
-          onClick={() => setCategory(undefined)}
-          className={`rounded-full border px-3 py-1 type-caption ${
+          onClick={() => { setCategory(undefined); setOrdered(null); }}
+          className={cn(
+            'rounded-full border px-3 py-1 type-caption transition-colors',
             category === undefined
               ? 'border-primary bg-primary text-primary-foreground'
-              : 'border-border hover:bg-muted'
-          }`}
+              : 'border-border hover:bg-muted',
+          )}
         >
           All
         </button>
         {productCategorySchema.options.map((c) => (
           <button
             key={c}
-            onClick={() => setCategory(c)}
-            className={`rounded-full border px-3 py-1 type-caption ${
+            onClick={() => { setCategory(c); setOrdered(null); }}
+            className={cn(
+              'rounded-full border px-3 py-1 type-caption transition-colors',
               category === c
                 ? 'border-primary bg-primary text-primary-foreground'
-                : 'border-border hover:bg-muted'
-            }`}
+                : 'border-border hover:bg-muted',
+            )}
           >
             {c.charAt(0) + c.slice(1).toLowerCase()}
           </button>
@@ -109,69 +136,78 @@ export default function AdminProducts() {
         </p>
       )}
 
-      {data && data.products.length === 0 && (
+      {data && displayItems.length === 0 && (
         <div className="rounded-lg border border-dashed border-border p-12 text-center">
           <p className="type-body text-muted-foreground">No products yet.</p>
         </div>
       )}
 
-      {data && data.products.length > 0 && (
+      {displayItems.length > 0 && (
         <div className="overflow-hidden rounded-lg border border-border">
-          <table className="w-full text-left">
-            <thead className="bg-muted">
-              <tr>
-                <th className="px-4 py-2 type-caption text-muted-foreground">Image</th>
-                <th className="px-4 py-2 type-caption text-muted-foreground">Name</th>
-                <th className="px-4 py-2 type-caption text-muted-foreground">Category</th>
-                <th className="px-4 py-2 type-caption text-muted-foreground">Price</th>
-                <th className="px-4 py-2 type-caption text-muted-foreground">Variants</th>
-                <th className="px-4 py-2 type-caption text-muted-foreground">Active</th>
-                <th className="px-4 py-2 type-caption text-muted-foreground">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.products.map((p) => (
-                <tr key={p.id} className="border-t border-border">
-                  <td className="px-4 py-2">
-                    {p.images[0] ? (
-                      <img
-                        src={p.images[0]}
-                        alt={p.name}
-                        className="h-12 w-12 rounded object-cover"
-                      />
-                    ) : (
-                      <div className="h-12 w-12 rounded bg-muted" />
-                    )}
-                  </td>
-                  <td className="px-4 py-2 type-body font-medium">{p.name}</td>
-                  <td className="px-4 py-2 type-body">{p.category}</td>
-                  <td className="px-4 py-2 type-body">${(p.basePrice / 100).toFixed(2)}</td>
-                  <td className="px-4 py-2 type-body">{p.variants.length}</td>
-                  <td className="px-4 py-2">
-                    <span className={p.active ? 'type-body text-green-600' : 'type-body text-muted-foreground'}>
-                      {p.active ? 'Yes' : 'No'}
+          <div className="grid grid-cols-[auto_80px_1fr_100px_100px_120px_120px_180px] items-center gap-2 bg-muted px-4 py-2 type-caption text-muted-foreground">
+            <span />
+            <span>Image</span>
+            <span>Name</span>
+            <span>Category</span>
+            <span>Price</span>
+            <span>Stock</span>
+            <span>Active</span>
+            <span>Actions</span>
+          </div>
+          <DragSortableTable
+            items={displayItems}
+            onReorder={handleReorder}
+            renderRow={(p, _i, handle) => (
+              <div className="grid grid-cols-[auto_80px_1fr_100px_100px_120px_120px_180px] items-center gap-2 border-t border-border px-4 py-2">
+                {handle}
+                {p.images[0] ? (
+                  <img
+                    src={p.images[0]}
+                    alt={p.name}
+                    className="h-12 w-12 rounded object-cover"
+                  />
+                ) : (
+                  <div className="h-12 w-12 rounded bg-muted" />
+                )}
+                <span className="type-body font-medium">
+                  {p.name}
+                  {p.isFeatured && (
+                    <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 type-caption-sm text-primary">
+                      Featured
                     </span>
-                  </td>
-                  <td className="px-4 py-2">
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => openEdit(p)}
-                        className="rounded border border-border px-3 py-1 type-caption hover:bg-muted"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => setPendingDelete(p)}
-                        className="rounded border border-destructive/40 px-3 py-1 type-caption text-destructive hover:bg-destructive/10"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  )}
+                </span>
+                <span className="type-body">{p.category}</span>
+                <span className="type-body">${(p.basePrice / 100).toFixed(2)}</span>
+                <span className="type-body">
+                  {p.category === 'PRINT'
+                    ? (p.inventoryCount ?? '—')
+                    : p.variants.length > 0
+                      ? p.variants.reduce((s, v) => s + v.inventory, 0)
+                      : p.category === 'DIGITAL'
+                        ? '∞'
+                        : '—'}
+                </span>
+                <span className={p.active ? 'type-body text-green-600' : 'type-body text-muted-foreground'}>
+                  {p.active ? 'Yes' : 'No'}
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => openEdit(p)}
+                    className="rounded border border-border px-3 py-1 type-caption hover:bg-muted"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    onClick={() => setPendingDelete(p)}
+                    className="rounded border border-destructive/40 px-3 py-1 type-caption text-destructive hover:bg-destructive/10"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            )}
+          />
         </div>
       )}
 
@@ -190,9 +226,8 @@ export default function AdminProducts() {
           >
             <h2 className="type-h3 mb-2">Delete product?</h2>
             <p className="type-body mb-6 text-muted-foreground">
-              &ldquo;{pendingDelete.name}&rdquo; and all its variants will be
-              permanently deleted. If this product has orders, the server will
-              refuse — set Active to off instead.
+              &ldquo;{pendingDelete.name}&rdquo; will be permanently deleted.
+              Orders that reference it will keep a snapshot of the product info.
             </p>
             <div className="flex justify-end gap-2">
               <button

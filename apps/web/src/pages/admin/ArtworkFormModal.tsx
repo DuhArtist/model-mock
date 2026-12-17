@@ -1,14 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
+import { useHueBars } from '@/lib/queries/hue-bars';
+import { HueBar } from '@/components/layout/HueBar';
 import {
   createArtworkSchema,
   type CreateArtworkInput,
   type Artwork,
 } from '@duhartist/shared';
 import axios from 'axios';
-import { useCreateArtwork, useUpdateArtwork } from '@/lib/queries/artworks';
+import {
+  useCreateArtwork,
+  useUpdateArtwork,
+  useArtworkBySlug,
+} from '@/lib/queries/artworks';
 import { useCollections } from '@/lib/queries/collections';
 import { RichTextEditor } from '@/components/ui/RichTextEditor';
 import { UploadButton } from '@/components/admin/UploadButton';
@@ -23,7 +29,6 @@ type Props = {
   onClose: () => void;
 };
 
-// Defaults for NEW artworks
 const CREATE_DEFAULTS: Partial<CreateArtworkInput> = {
   title: '',
   slug: '',
@@ -35,7 +40,7 @@ const CREATE_DEFAULTS: Partial<CreateArtworkInput> = {
   year: null,
   available: false,
   price: 21.47,
-  sortOrder: undefined,  // server computes on create
+  sortOrder: undefined,
   collectionId: null,
   audioCompanionId: null,
   soundsLikeId: null,
@@ -71,6 +76,14 @@ function artworkToForm(a: Artwork | null): Partial<CreateArtworkInput> {
   };
 }
 
+function connectedIdsFrom(a: Artwork | null): string[] {
+  return (
+    (a as { connectedProducts?: { id: string }[] } | null)?.connectedProducts?.map(
+      (p) => p.id,
+    ) ?? []
+  );
+}
+
 function errorMessage(err: unknown, fallback: string): string {
   if (axios.isAxiosError(err) && err.response?.data?.error) {
     return err.response.data.error;
@@ -84,17 +97,31 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
   const create = useCreateArtwork();
   const update = useUpdateArtwork(artwork?.id ?? '');
   const { data: collectionsData } = useCollections();
+  const { data: hueBars } = useHueBars();
+
+  // Fetch the full artwork (with connectedProducts) when editing — the
+  // list row from AdminArtworks does NOT include connectedProducts.
+  const { data: fullArtwork } = useArtworkBySlug(artwork?.slug);
+  const source = fullArtwork ?? artwork;
+
   const [connectedProductIds, setConnectedProductIds] = useState<string[]>(
-    () =>
-      (artwork as { connectedProducts?: { id: string }[] } | null)?.connectedProducts?.map(
-        (p) => p.id,
-      ) ?? [],
+    () => connectedIdsFrom(artwork),
   );
 
   const form = useForm<CreateArtworkInput>({
     resolver: zodResolver(createArtworkSchema),
     defaultValues: artworkToForm(artwork),
   });
+
+  // Sync form + connectedProductIds when the full artwork arrives (or when
+  // the modal opens for a different artwork). The dep `fullArtwork !== undefined`
+  // is a boolean flip — `artwork.id` alone doesn't change on fetch resolution.
+  useEffect(() => {
+    const next = fullArtwork ?? artwork;
+    form.reset(artworkToForm(next));
+    setConnectedProductIds(connectedIdsFrom(next));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [artwork?.id, fullArtwork !== undefined]);
 
   const onSubmit = form.handleSubmit(async (values) => {
     const payload: CreateArtworkInput = {
@@ -267,6 +294,28 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="col-span-2">
+              <label className="type-caption mb-1 block">Hue Bar</label>
+              <select
+                {...form.register('hueBarUrl', {
+                  setValueAs: (v) => (v === '' ? null : v),
+                })}
+                className={inputClass}
+              >
+                <option value="">Default (default-bar.png)</option>
+                {hueBars?.bars.map((filename) => (
+                  <option key={filename} value={`/images/hue-bars/${filename}`}>
+                    {filename}
+                  </option>
+                ))}
+              </select>
+              {form.watch('hueBarUrl') && (
+                <div className="mt-2">
+                  <HueBar src={form.watch('hueBarUrl')} size="sm" />
+                </div>
+              )}
             </div>
 
             <div className="col-span-2">

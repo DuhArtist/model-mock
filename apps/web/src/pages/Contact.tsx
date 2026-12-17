@@ -79,12 +79,12 @@ export default function Contact() {
             className={inputClass}
             {...form.register('email')}
             disabled={isSubmitting}
-            aria-invalid={!!errors.name}
-            aria-describedby={errors.name ? 'email-error' : undefined}
+            aria-invalid={!!errors.email}
+            aria-describedby={errors.email ? 'email-error' : undefined}
           />
-          {errors.name && (
+          {errors.email && (
             <p id="email-error" className="type-caption text-destructive">
-              {errors.name.message}
+              {errors.email.message}
             </p>
           )}
         </div>
@@ -96,12 +96,12 @@ export default function Contact() {
             className={inputClass}
             {...form.register('subject')}
             disabled={isSubmitting}
-            aria-invalid={!!errors.name}
-            aria-describedby={errors.name ? 'subject-error' : undefined}
+            aria-invalid={!!errors.subject}
+            aria-describedby={errors.subject ? 'subject-error' : undefined}
           />
-          {errors.name && (
+          {errors.subject && (
             <p id="subject-error" className="type-caption text-destructive">
-              {errors.name.message}
+              {errors.subject.message}
             </p>
           )}
         </div>
@@ -113,12 +113,12 @@ export default function Contact() {
             className={textareaClass}
             {...form.register('message')}
             disabled={isSubmitting}
-            aria-invalid={!!errors.name}
-            aria-describedby={errors.name ? 'message-error' : undefined}
+            aria-invalid={!!errors.message}
+            aria-describedby={errors.message ? 'message-error' : undefined}
           />
-          {errors.name && (
+          {errors.message && (
             <p id="message-error" className="type-caption text-destructive">
-              {errors.name.message}
+              {errors.message.message}
             </p>
           )}
         </div>
@@ -131,7 +131,7 @@ export default function Contact() {
       <p className="type-body mt-8 text-muted-foreground">
         Or email directly at{' '}
         <a
-          href="mailto:hello@duhartist.com"
+          href="mailto:iamduhartist@pm.me"
           className="underline hover:text-foreground"
         >
           iamduhartist@pm.me

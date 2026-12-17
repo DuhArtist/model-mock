@@ -15,7 +15,9 @@ export function useProducts(query: Partial<ProductListQuery> = {}) {
     page: query.page ?? 1,
     limit: query.limit ?? 50,
     ...(query.category ? { category: query.category } : {}),
+    ...(query.featured ? { featured: true } : {}),
     ...(query.search ? { search: query.search } : {}),
+    ...(query.active !== undefined ? { active: query.active } : {}),
   };
 
   return useQuery<ProductListResponse>({
@@ -28,7 +30,7 @@ export function useProducts(query: Partial<ProductListQuery> = {}) {
 }
 
 export function useProduct(slug: string | undefined) {
-  return useQuery<{ product: ProductWithVariants }>({
+  return useQuery<{ product: ProductWithVariants & { relatedTo?: { id: string; name: string; slug: string; basePrice: number; images: string[] }[] } }>({
     queryKey: [...PRODUCTS_KEY, 'by-slug', slug],
     enabled: !!slug,
     queryFn: async () => {
@@ -37,7 +39,7 @@ export function useProduct(slug: string | undefined) {
       if (!parsed.success) {
         throw new Error('Invalid product response shape');
       }
-      return { product: parsed.data };
+      return { product: { ...parsed.data, relatedTo: res.data.product.relatedTo } };
     },
   });
 }

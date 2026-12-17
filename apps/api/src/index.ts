@@ -12,7 +12,9 @@ import productsRouter from './routes/products.js'
 import webhooksRouter from './routes/webhooks.js'  
 import checkoutRouter from './routes/checkout.js'
 import ordersRouter from './routes/orders.js'
-import collectionsRouter from './routes/collections.js'  
+import collectionsRouter from './routes/collections.js'
+import hueBarsRouter from './routes/hue-bars.js';
+
 
 const app = express()
 const PORT = Number(process.env.PORT ?? 3000)
@@ -72,7 +74,9 @@ app.use('/api/music-releases', musicRouter)
 app.use('/api/contact', contactRouter)
 app.use('/api/products', productsRouter)
 app.use('/api/checkout', checkoutRouter)
-app.use('/api/orders', ordersRouter);
+app.use('/api/orders', ordersRouter)
+app.use('/api/hue-bars', hueBarsRouter);
+
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   // Prisma unique-constraint violation — generic 409 fallback.

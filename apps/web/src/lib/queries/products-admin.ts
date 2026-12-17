@@ -1,4 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
+import { z } from 'zod';
 import {
   productWithVariantsSchema,
   productCreateSchema,
@@ -6,6 +8,7 @@ import {
   productVariantSchema,
   productVariantCreateSchema,
   productVariantUpdateSchema,
+  reorderSchema,
   type ProductWithVariants,
   type ProductCreate,
   type ProductUpdate,
@@ -51,8 +54,19 @@ export function useDeleteProduct() {
   });
 }
 
+export function useReorderProducts() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, string[]>({
+    mutationFn: async (ids) => {
+      const payload = reorderSchema.parse({ ids });
+      await api.post('/products/reorder', payload);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: PRODUCTS_KEY }),
+  });
+}
+
 // ------------------------------------------------------------
-// Variants
+// Variants — used only for APPAREL/CANVAS/NOVELTY products
 // ------------------------------------------------------------
 
 export function useCreateVariant(productId: string) {
@@ -86,5 +100,25 @@ export function useDeleteVariant(productId: string, variantId: string) {
       await api.delete(`/products/${productId}/variants/${variantId}`);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: PRODUCTS_KEY }),
+  });
+}
+
+// ------------------------------------------------------------
+// Single product fetch — public (used by Mini-Store quick-add)
+// ------------------------------------------------------------
+
+const productWithVariantsResponseSchema = z.object({
+  product: productWithVariantsSchema,
+});
+
+export function useProductBySlug(slug: string | undefined) {
+  return useQuery({
+    queryKey: [...PRODUCTS_KEY, 'by-slug', slug],
+    queryFn: async () => {
+      if (!slug) throw new Error('No slug');
+      const res = await api.get(`/products/by-slug/${slug}`);
+      return productWithVariantsResponseSchema.parse(res.data).product;
+    },
+    enabled: !!slug,
   });
 }

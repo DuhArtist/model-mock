@@ -126,4 +126,27 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
   }
 });
 
+/**
+ * DELETE /api/orders/:id  (admin)
+ * Hard delete with cascade to OrderItem (schema: onDelete: Cascade).
+ * Order history is admin-only, so hard delete is safe.
+ */
+router.delete('/:id', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const id = reqParam(req, 'id');
+    const existing = await prisma.order.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Order not found' });
+      return;
+    }
+    await prisma.order.delete({ where: { id } });
+    res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;

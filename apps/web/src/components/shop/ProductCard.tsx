@@ -16,26 +16,23 @@ export function ProductCard({ product, priority = false }: Props) {
   const variantCount = product.variants.length;
 
   return (
-    <Link
-      to={`/shop/${product.slug}`}
-      className="group block overflow-hidden rounded-sm border border-border bg-card transition-colors hover:border-foreground/20 lift-on-hover"
-    >
-      <div className=" overflow-hidden bg-muted">
+    <Link to={`/shop/${product.slug}`} className="group block">
+      <div className="overflow-hidden bg-muted">
         {product.images[0] ? (
           <img
             src={product.images[0]}
             alt={product.name}
             loading={priority ? 'eager' : 'lazy'}
             {...(priority ? { fetchpriority: 'high' } : {})}
-            className="h-full w-full object-cover"
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
         ) : (
-          <div className="type-caption flex h-full items-center justify-center text-muted-foreground">
+          <div className="type-caption flex aspect-square items-center justify-center text-muted-foreground">
             No image
           </div>
         )}
       </div>
-      <div className="p-4">
+      <div className="mt-3 text-left">
         <h3 className="type-h4">{product.name}</h3>
         <p className="type-body mt-1 text-muted-foreground">
           ${(price / 100).toFixed(2)}

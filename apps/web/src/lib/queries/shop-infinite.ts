@@ -23,11 +23,12 @@ type Response = z.infer<typeof responseSchema>;
 
 interface Params {
   category?: ProductCategory;
+  featured?: boolean;
 }
 
-export function useShopInfinite({ category }: Params = {}) {
+export function useShopInfinite({ category, featured }: Params = {}) {
   return useInfiniteQuery({
-    queryKey: ['products', 'infinite', { category }],
+    queryKey: ['products', 'infinite', { category, featured }],
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
       const { data } = await api.get('/products', {
@@ -35,13 +36,14 @@ export function useShopInfinite({ category }: Params = {}) {
           page: pageParam,
           limit: LIST_PAGE_SIZE,
           ...(category ? { category } : {}),
+          ...(featured ? { featured: true } : {}),
         },
       });
       return responseSchema.parse(data);
     },
     getNextPageParam: (last: Response) => {
       const meta = last.meta;
-      if (!meta) return undefined; // products endpoint may not paginate yet
+      if (!meta) return undefined;
       return meta.page < meta.totalPages ? meta.page + 1 : undefined;
     },
   });

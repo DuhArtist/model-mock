@@ -59,3 +59,17 @@ export function useUpdateOrder(id: string) {
     },
   });
 }
+
+export function useDeleteOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await api.delete(`/orders/${id}`);
+      return id;
+    },
+    onSuccess: (id) => {
+      qc.removeQueries({ queryKey: ['orders', 'detail', id] });
+      qc.invalidateQueries({ queryKey: ['orders'] });
+    },
+  });
+}

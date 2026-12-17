@@ -35,3 +35,12 @@ export const reorderSchema = z.object({
   ids: z.array(z.string()).min(1),
 });
 export type ReorderInput = z.infer<typeof reorderSchema>;
+
+/**
+ * Response from GET /api/hue-bars.
+ * Filenames only; client prefixes with /images/hue-bars/.
+ */
+export const hueBarsResponseSchema = z.object({
+  bars: z.array(z.string()),
+});
+export type HueBarsResponse = z.infer<typeof hueBarsResponseSchema>;

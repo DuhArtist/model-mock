@@ -2,9 +2,12 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMusicReleases } from '@/lib/queries/music';
 import { Container } from '@/components/layout/Container';
+import { HueBar } from '@/components/layout/HueBar';
+import { useHueBar } from '@/components/layout/HueBarProvider';
 import { ButtonLink } from '@/components/primitives/ButtonLink';
 import { FilterButtons } from './FilterButtons';
 import { HorizontalStrip } from './HorizontalStrip';
+import { imagePriority } from '@/lib/imagePriority';
 
 type MusicType = 'SINGLE' | 'EP' | 'ALBUM' | 'MIXTAPE';
 
@@ -19,6 +22,7 @@ const FILTER_OPTIONS = [
 const RELEASE_TYPES: MusicType[] = ['SINGLE', 'EP', 'ALBUM', 'MIXTAPE'];
 
 export function HomeMusicStrip() {
+  const hueBar = useHueBar('music');
   const [type, setType] = useState<MusicType | null>(null);
   const { data } = useMusicReleases({ page: 1, limit: 50 });
 
@@ -33,12 +37,21 @@ export function HomeMusicStrip() {
   }, [allReleases, type]);
 
   return (
-    <section className="border-b border-border py-section">
+    <section className="border-b border-border pt-10 pb-section">
       <Container size="default">
-        <div className="mb-8">
-          <h2 className="type-h3">Music</h2>
-          <p className="type-caption mb-2 text-muted-foreground">The Latest in DuhArtist Sound</p>
+        <div className="mb-2 flex items-end justify-between gap-4">
+          <div>
+            <h2 className="type-h3">Music</h2>
+          </div>
+          <Link
+            to="/music"
+            className="type-caption-accent transition-colors hover:text-foreground"
+          >
+            All Music →
+          </Link>
         </div>
+
+        <HueBar src={hueBar} size="md" className="mb-8 mt-2" />
 
         {latestRelease && (
           <>
@@ -51,7 +64,7 @@ export function HomeMusicStrip() {
                   <img
                     src={latestRelease.coverImage}
                     alt={latestRelease.title}
-                    loading="lazy"
+                    loading="eager"
                     className="h-full w-full object-cover"
                   />
                 </Link>
@@ -69,17 +82,18 @@ export function HomeMusicStrip() {
                 )}
                 <div className="flex flex-wrap gap-3">
                   <ButtonLink to={`/music/${latestRelease.slug}`}>Listen</ButtonLink>
-                  <ButtonLink to="/music" variant="outline">All releases</ButtonLink>
+                  <ButtonLink to="/music" variant="outline">
+                    All releases
+                  </ButtonLink>
                 </div>
               </div>
             </div>
 
-            {/* Mini divider — not full width */}
             <div className="mx-auto my-12 h-px w-54 bg-border" aria-hidden="true" />
           </>
         )}
 
-        <div className="mb-6">
+        <div className="mb-6 flex justify-center">
           <FilterButtons
             options={FILTER_OPTIONS}
             value={type}
@@ -94,7 +108,7 @@ export function HomeMusicStrip() {
           </p>
         ) : (
           <HorizontalStrip>
-            {filtered.map((r) => (
+            {filtered.map((r, i) => (
               <Link
                 key={r.id}
                 to={`/music/${r.slug}`}
@@ -104,7 +118,7 @@ export function HomeMusicStrip() {
                   <img
                     src={r.coverImage}
                     alt={r.title}
-                    loading="lazy"
+                    {...imagePriority(i)}
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                 </div>

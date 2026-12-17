@@ -3,9 +3,12 @@ import { Link } from 'react-router-dom';
 import { useArtworks } from '@/lib/queries/artworks';
 import { cloudinaryGrid } from '@/lib/cloudinary';
 import { Container } from '@/components/layout/Container';
+import { HueBar } from '@/components/layout/HueBar';
+import { useHueBar } from '@/components/layout/HueBarProvider';
 import { FilterButtons } from './FilterButtons';
 import { HorizontalStrip } from './HorizontalStrip';
 import { COLLECTIONS, type CollectionSlug } from '@/lib/collections';
+import { imagePriority } from '@/lib/imagePriority';
 
 const FILTER_OPTIONS = COLLECTIONS.map((c) => ({
   value: c.value,
@@ -13,16 +16,17 @@ const FILTER_OPTIONS = COLLECTIONS.map((c) => ({
 }));
 
 export function HomeArtStrip() {
+  const hueBar = useHueBar('art');
   const [collection, setCollection] = useState<CollectionSlug>('pin-ups');
   const { data, isLoading } = useArtworks({ page: 1, limit: 50 });
 
   const artworks = useMemo(() => {
     const all = data?.items ?? [];
     return all.filter((a) => a.collection?.slug === collection);
-  }, [data, collection]);;
+  }, [data, collection]);
 
   return (
-    <section className="border-b border-border py-section">
+    <section className="border-b border-border pt-10 pb-section">
       <Container size="default">
         <div className="mb-2 flex items-end justify-between gap-4">
           <div>
@@ -30,13 +34,15 @@ export function HomeArtStrip() {
           </div>
           <Link
             to="/art"
-            className="type-caption-accent text-mute transition-colors hover:text-foreground"
+            className="type-caption-accent transition-colors hover:text-foreground"
           >
             View full gallery →
           </Link>
         </div>
 
-        <div className="mb-6">
+        <HueBar src={hueBar} size="md" className="mb-6 mt-2" />
+
+        <div className="mb-6 flex justify-right">
           <FilterButtons
             options={FILTER_OPTIONS}
             value={collection}
@@ -57,7 +63,7 @@ export function HomeArtStrip() {
 
         {artworks.length > 0 && (
           <HorizontalStrip>
-            {artworks.map((a) => (
+            {artworks.map((a, i) => (
               <Link
                 key={a.id}
                 to={`/art/${a.slug}`}
@@ -67,8 +73,8 @@ export function HomeArtStrip() {
                   <img
                     src={cloudinaryGrid(a.imageUrl)}
                     alt={a.title}
-                    loading="lazy"
-                    className="h-full w-full "
+                    {...imagePriority(i)}
+                    className="h-full w-full"
                   />
                 </div>
                 <h3 className="type-h4 mt-3">{a.title}</h3>

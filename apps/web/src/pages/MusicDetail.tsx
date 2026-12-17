@@ -4,6 +4,7 @@ import { Music, Play, Pause, Disc3, Cloud } from 'lucide-react';
 import { useMusicReleaseBySlug } from '@/lib/queries/music';
 import { cloudinaryHero, cloudinaryGrid } from '@/lib/cloudinary';
 import { Container } from '@/components/layout/Container';
+import { RichTextView } from '@/components/ui/RichTextView';
 import { ExternalButtonLink } from '@/components/primitives/ButtonLink';
 
 const STREAMING_LINKS = [
@@ -97,9 +98,10 @@ export default function MusicDetail() {
           </p>
 
           {release.description && (
-            <p className="type-body whitespace-pre-line text-muted-foreground">
-              {release.description}
-            </p>
+            <RichTextView
+              html={release.description}
+              className="type-body text-muted-foreground"
+            />
           )}
 
           {STREAMING_LINKS.some((s) => release[s.key]) && (
@@ -129,6 +131,28 @@ export default function MusicDetail() {
           )}
         </div>
       </div>
+
+      {/* Visual Companions — directly under the description (above tracks) */}
+      {release.visualCompanions && release.visualCompanions.length > 0 && (
+        <div className="mt-16">
+          <h2 className="type-h2 mb-6">Visual Companions</h2>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
+            {release.visualCompanions.map((a) => (
+              <Link key={a.id} to={`/art/${a.slug}`} className="block">
+                <div className="overflow-hidden bg-muted">
+                  <img
+                    src={cloudinaryGrid(a.imageUrl)}
+                    alt={a.title}
+                    loading="lazy"
+                    className="h-auto w-full"
+                  />
+                </div>
+                <p className="type-h4 mt-2">{a.title}</p>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {release.tracks.length > 0 && (
         <div className="mt-16">
@@ -184,27 +208,6 @@ export default function MusicDetail() {
           )}
         </div>
       )}
-
-      {release.visualCompanions && release.visualCompanions.length > 0 && (
-        <div className="mt-16">
-        <h2 className="type-h2 mb-6">Visual Companions</h2>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
-          {release.visualCompanions.map((a: { id: string; title: string; slug: string; imageUrl: string }) => (
-            <Link key={a.id} to={`/art/${a.slug}`} className="block">
-              <div className="overflow-hidden bg-muted">
-              <img
-                src={cloudinaryGrid(a.imageUrl)}
-                alt={a.title}
-                loading="lazy"
-                className="h-auto w-full"
-              />
-            </div>
-            <p className="type-h4 mt-2">{a.title}</p>
-            </Link>
-          ))}
-        </div>
-      </div>
-    )}
     </Container>
   );
 }

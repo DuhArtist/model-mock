@@ -1,29 +1,51 @@
 import axios from 'axios';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
+import { useProduct } from '@/lib/queries/products';
 import {
   productCategorySchema,
-  productCreateSchema,
   type ProductWithVariants,
   type ProductVariant,
+  type ProductCategory,
 } from '@duhartist/shared';
 import { useCreateProduct, useUpdateProduct } from '@/lib/queries/products-admin';
 import { useUploadFile } from '@/lib/queries/uploads';
 import { api } from '@/lib/api';
-import { VariantSubForm, type VariantDraft } from './VariantSubForm';
 import { z } from 'zod';
+import { VariantSubForm, type VariantDraft } from './VariantSubForm';
+import { RelatedProductsPicker } from './RelatedProductsPicker';
+import { ProductImagesEditor } from './ProductImagesEditor';
+import { RichTextEditor } from '@/components/ui/RichTextEditor';
 
 const inputClass =
   'flex h-10 w-full rounded-md border border-border bg-background px-3 py-2 type-body ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50';
-const textareaClass =
-  'flex min-h-[80px] w-full rounded-md border border-border bg-background px-3 py-2 type-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
-// Schema's input type (all fields optional after .default()) is what RHF manages.
-// The output type (defaults applied) is what goes to the API.
-const productScalarSchema = productCreateSchema.omit({ variants: true });
-type ProductFormValues = z.input<typeof productScalarSchema>;
+const USES_VARIANTS: ProductCategory[] = ['APPAREL', 'CANVAS', 'NOVELTY'];
+
+const formSchema = z.object({
+  name: z.string().min(1, 'Name is required'),
+  slug: z
+    .string()
+    .min(1)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be kebab-case'),
+  description: z.string().nullable().optional(),
+  category: productCategorySchema,
+  basePriceDollars: z
+    .string()
+    .min(1, 'Price is required')
+    .refine((v) => !isNaN(Number(v)) && Number(v) >= 0, 'Price must be >= 0'),
+  images: z.array(z.string()),
+  active: z.boolean(),
+  isFeatured: z.boolean(),
+  digitalFiles: z.array(z.string()),
+  inventoryCount: z.number().int().nonnegative().nullable().optional(),
+  etsyUrl: z.string().url().nullable().optional().or(z.literal('')),
+  gumroadUrl: z.string().url().nullable().optional().or(z.literal('')),
+});
+
+type FormValues = z.infer<typeof formSchema>;
 
 type Props = {
   product: ProductWithVariants | null;
@@ -52,17 +74,21 @@ function variantToDraft(v: ProductVariant): VariantDraft {
   };
 }
 
-function formDefaults(p: ProductWithVariants | null): ProductFormValues {
+function formDefaults(p: ProductWithVariants | null): FormValues {
   if (!p) {
     return {
       name: '',
       slug: '',
       description: null,
       category: 'APPAREL',
-      basePrice: 0,
+      basePriceDollars: '',
       images: [],
       active: true,
-      sortOrder: 0,
+      isFeatured: false,
+      digitalFiles: [],
+      inventoryCount: null,
+      etsyUrl: '',
+      gumroadUrl: '',
     };
   }
   return {
@@ -70,11 +96,61 @@ function formDefaults(p: ProductWithVariants | null): ProductFormValues {
     slug: p.slug,
     description: p.description,
     category: p.category,
-    basePrice: p.basePrice,
+    basePriceDollars: (p.basePrice / 100).toFixed(2),
     images: p.images,
     active: p.active,
-    sortOrder: p.sortOrder,
+    isFeatured: p.isFeatured ?? false,
+    digitalFiles: p.digitalFiles ?? [],
+    inventoryCount: p.inventoryCount ?? null,
+    etsyUrl: p.etsyUrl ?? '',
+    gumroadUrl: p.gumroadUrl ?? '',
   };
+}
+
+const DIGITAL_INVENTORY = 999999;
+const PRINT_DEFAULT_SKU_SUFFIX = '-default';
+
+/**
+ * For PRINT and DIGITAL products (which have no real variants), create or
+ * update a single synthetic "default" variant so the checkout pipeline
+ * (which keys on variantId) works unchanged.
+ *
+ * - DIGITAL: inventory is a large sentinel — effectively never out of stock
+ * - PRINT: inventory mirrors Product.inventoryCount
+ */
+async function ensureDefaultVariant(
+  productId: string,
+  category: ProductCategory,
+  inventoryCount: number | null,
+  variants: ProductVariant[],
+) {
+  if (category !== 'PRINT' && category !== 'DIGITAL') return;
+
+  const existingDefault = variants.find((v) =>
+    v.sku.endsWith(PRINT_DEFAULT_SKU_SUFFIX),
+  );
+
+  const inventory =
+    category === 'DIGITAL' ? DIGITAL_INVENTORY : inventoryCount ?? 0;
+
+  if (existingDefault) {
+    // Sync inventory on PRINT; DIGITAL never changes.
+    if (category === 'PRINT' && existingDefault.inventory !== inventory) {
+      await api.patch(`/products/${productId}/variants/${existingDefault.id}`, {
+        inventory,
+      });
+    }
+    return;
+  }
+
+  await api.post(`/products/${productId}/variants`, {
+    sku: `${productId}${PRINT_DEFAULT_SKU_SUFFIX}`,
+    size: null,
+    color: null,
+    price: null, // inherits basePrice
+    inventory,
+    active: true,
+  });
 }
 
 export function ProductFormModal({ product, onClose }: Props) {
@@ -83,52 +159,62 @@ export function ProductFormModal({ product, onClose }: Props) {
   const update = useUpdateProduct(product?.id ?? '');
   const upload = useUploadFile();
 
+  // Fetch the full product (with relatedTo) for editing — the list row
+  // passed in from AdminProducts doesn't include relatedTo, so the
+  // RelatedProductsPicker would otherwise start with nothing checked.
+  const { data: fullProductData } = useProduct(product?.slug);
+  const fullProduct = fullProductData?.product ?? product;
+
   const [variantDrafts, setVariantDrafts] = useState<VariantDraft[]>([]);
   const [originalVariants, setOriginalVariants] = useState<VariantDraft[]>([]);
+  const [relatedProductIds, setRelatedProductIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
 
-  const form = useForm<ProductFormValues>({
-    resolver: zodResolver(productScalarSchema),
+  const form = useForm<FormValues>({
+    resolver: zodResolver(formSchema),
     defaultValues: formDefaults(product),
   });
 
+  const category = form.watch('category');
+  const usesVariants = USES_VARIANTS.includes(category);
+
   useEffect(() => {
-    const drafts = (product?.variants ?? []).map(variantToDraft);
+    const source = fullProduct ?? product;
+    const drafts = (source?.variants ?? []).map(variantToDraft);
     setVariantDrafts(drafts);
     setOriginalVariants(drafts);
-    form.reset(formDefaults(product));
+    setRelatedProductIds(
+      (source as { relatedTo?: { id: string }[] } | null)?.relatedTo?.map(
+        (r) => r.id,
+      ) ?? [],
+    );
+    form.reset(formDefaults(source));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [product?.id]);
+  }, [product?.id, fullProductData !== undefined]);
 
-  async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleImageUpload(url: string) {
+    const current = form.getValues('images') ?? [];
+    form.setValue('images', [...current, url], { shouldValidate: true });
+    toast.success('Image added');
+  }
+
+  async function handleDigitalFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const files = e.target.files;
     if (!files || files.length === 0) return;
-    setUploading(true);
     try {
-      const currentImages = form.getValues('images') ?? [];
+      const current = form.getValues('digitalFiles') ?? [];
       const urls: string[] = [];
       for (const file of Array.from(files)) {
         const { url } = await upload.mutateAsync({ file, kind: 'image' });
         urls.push(url);
       }
-      form.setValue('images', [...currentImages, ...urls], { shouldValidate: true });
-      toast.success(`${urls.length} image${urls.length === 1 ? '' : 's'} uploaded`);
+      form.setValue('digitalFiles', [...current, ...urls], { shouldValidate: true });
+      toast.success(`${urls.length} file${urls.length === 1 ? '' : 's'} uploaded`);
     } catch (err) {
-      toast.error(errorMessage(err, 'Image upload failed'));
+      toast.error(errorMessage(err, 'Upload failed'));
     } finally {
-      setUploading(false);
       e.target.value = '';
     }
-  }
-
-  function removeImage(url: string) {
-    const current = form.getValues('images') ?? [];
-    form.setValue(
-      'images',
-      current.filter((i: string) => i !== url),
-      { shouldValidate: true },
-    );
   }
 
   function addVariant() {
@@ -159,74 +245,98 @@ export function ProductFormModal({ product, onClose }: Props) {
   }
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const skus = variantDrafts.map((v) => v.sku.trim()).filter(Boolean);
-    if (new Set(skus).size !== skus.length) {
-      toast.error('Duplicate SKUs — fix before saving');
-      return;
-    }
-    if (variantDrafts.some((v) => !v.sku.trim())) {
-      toast.error('Every variant needs an SKU');
-      return;
+    if (usesVariants) {
+      const skus = variantDrafts.map((v) => v.sku.trim()).filter(Boolean);
+      if (new Set(skus).size !== skus.length) {
+        toast.error('Duplicate SKUs — fix before saving');
+        return;
+      }
+      if (variantDrafts.some((v) => !v.sku.trim())) {
+        toast.error('Every variant needs an SKU');
+        return;
+      }
     }
 
     setSaving(true);
     try {
-      // Parse through the schema once — `parsed` has defaults applied, matching
-      // the mutation's expected ProductCreate shape (minus variants).
-      const parsed = productScalarSchema.parse(values);
+      const basePriceCents = Math.round(Number(values.basePriceDollars) * 100);
 
-      const variantPayloads = variantDrafts.map((v) => ({
-        sku: v.sku.trim(),
-        size: v.size,
-        color: v.color,
-        price:
-          v.priceDollars === ''
-            ? null
-            : Math.round(Number(v.priceDollars) * 100),
-        inventory: v.inventory,
-        active: v.active,
-      }));
+      const scalarPayload = {
+        name: values.name,
+        slug: values.slug,
+        description: values.description ?? null,
+        category: values.category,
+        basePrice: basePriceCents,
+        images: values.images,
+        active: values.active,
+        isFeatured: values.isFeatured,
+        digitalFiles: values.digitalFiles,
+        inventoryCount: values.inventoryCount ?? null,
+        etsyUrl: values.etsyUrl || null,
+        gumroadUrl: values.gumroadUrl || null,
+        relatedProductIds,
+      };
+
+      const variantPayloads = usesVariants
+        ? variantDrafts.map((v) => ({
+            sku: v.sku.trim(),
+            size: v.size,
+            color: v.color,
+            price: v.priceDollars === '' ? null : Math.round(Number(v.priceDollars) * 100),
+            inventory: v.inventory,
+            active: v.active,
+          }))
+        : [];
 
       if (!isEdit) {
         const created = await create.mutateAsync({
-          ...parsed,
+          ...scalarPayload,
           variants: variantPayloads,
         });
-        toast.success(`Product created (${created.variants.length} variants)`);
+        // Ensure a default variant exists for PRINT / DIGITAL so checkout works.
+        await ensureDefaultVariant(
+          created.id,
+          created.category,
+          created.inventoryCount ?? null,
+          created.variants ?? [],
+        );
+        toast.success(`Product created`);
         onClose();
         return;
       }
 
       const productId = product!.id;
 
-      // 1. Update product scalars
-      await update.mutateAsync(parsed);
+      const updated = await update.mutateAsync(scalarPayload);
 
-      // 2. Diff variants via raw API calls (Rules of Hooks: mutations cannot
-      //    be invoked inside a loop; direct api calls are correct here).
-      const currentIds = new Set(
-        variantDrafts.filter((v) => v.id).map((v) => v.id!),
-      );
+      if (usesVariants) {
+        const currentIds = new Set(variantDrafts.filter((v) => v.id).map((v) => v.id!));
 
-      for (const original of originalVariants) {
-        if (original.id && !currentIds.has(original.id)) {
-          await api.delete(`/products/${productId}/variants/${original.id}`);
+        for (const original of originalVariants) {
+          if (original.id && !currentIds.has(original.id)) {
+            await api.delete(`/products/${productId}/variants/${original.id}`);
+          }
         }
-      }
 
-      for (let i = 0; i < variantDrafts.length; i++) {
-        const draft = variantDrafts[i];
-        const payload = variantPayloads[i];
-        if (!draft || !payload) continue;
-
-        if (!draft.id) {
-          await api.post(`/products/${productId}/variants`, payload);
-        } else if (draft._dirty) {
-          await api.patch(
-            `/products/${productId}/variants/${draft.id}`,
-            payload,
-          );
+        for (let i = 0; i < variantDrafts.length; i++) {
+          const draft = variantDrafts[i];
+          const payload = variantPayloads[i];
+          if (!draft || !payload) continue;
+          if (!draft.id) {
+            await api.post(`/products/${productId}/variants`, payload);
+          } else if (draft._dirty) {
+            await api.patch(`/products/${productId}/variants/${draft.id}`, payload);
+          }
         }
+      } else {
+        // PRINT / DIGITAL — ensure the default variant exists and (for PRINT)
+        // its inventory mirrors inventoryCount.
+        await ensureDefaultVariant(
+          productId,
+          updated.category,
+          updated.inventoryCount ?? null,
+          updated.variants ?? [],
+        );
       }
 
       toast.success('Product updated');
@@ -239,7 +349,9 @@ export function ProductFormModal({ product, onClose }: Props) {
   });
 
   const images = form.watch('images') ?? [];
-  const isBusy = saving || uploading;
+  const digitalFiles = form.watch('digitalFiles') ?? [];
+  const description = form.watch('description') ?? '';
+  const isBusy = saving;
 
   return (
     <div
@@ -288,124 +400,174 @@ export function ProductFormModal({ product, onClose }: Props) {
 
             <div className="col-span-2">
               <label className="type-caption mb-1 block">Description</label>
-              <textarea
-                {...form.register('description')}
-                className={textareaClass}
-                rows={3}
+              <RichTextEditor
+                value={description}
+                onChange={(v) => form.setValue('description', v, { shouldValidate: true })}
+                placeholder="Product description…"
+                minHeight="100px"
               />
             </div>
 
             <div>
               <label className="type-caption mb-1 block">Base Price (USD) *</label>
               <input
-                type="number"
-                step="0.01"
-                min={0}
-                {...form.register('basePrice', {
-                  setValueAs: (v) => (v === '' ? 0 : Math.round(Number(v) * 100)),
-                })}
-                defaultValue={product ? (product.basePrice / 100).toFixed(2) : ''}
+                type="text"
+                inputMode="decimal"
+                {...form.register('basePriceDollars')}
                 className={inputClass}
+                placeholder="0.00"
               />
-              {form.formState.errors.basePrice && (
+              {form.formState.errors.basePriceDollars && (
                 <p className="type-caption mt-1 text-destructive">
-                  {form.formState.errors.basePrice.message}
+                  {form.formState.errors.basePriceDollars.message}
                 </p>
               )}
             </div>
 
-            <div>
-              <label className="type-caption mb-1 block">Sort Order</label>
-              <input
-                type="number"
-                {...form.register('sortOrder', {
-                  setValueAs: (v) => (v === '' ? 0 : Number(v)),
-                })}
-                className={inputClass}
-              />
-            </div>
+            {category === 'PRINT' && (
+              <div>
+                <label className="type-caption mb-1 block">Inventory Count</label>
+                <input
+                  type="number"
+                  min={0}
+                  {...form.register('inventoryCount', {
+                    setValueAs: (v) => (v === '' ? null : Number(v)),
+                  })}
+                  className={inputClass}
+                />
+              </div>
+            )}
 
-            <div className="col-span-2 flex items-center gap-2">
-              <input
-                type="checkbox"
-                id="active"
-                {...form.register('active')}
-                className="h-4 w-4"
-              />
-              <label htmlFor="active" className="type-caption">
+            <div className="col-span-2 flex flex-wrap gap-4">
+              <label className="flex items-center gap-2 type-caption">
+                <input type="checkbox" {...form.register('active')} className="h-4 w-4" />
                 Active (visible on shop)
+              </label>
+              <label className="flex items-center gap-2 type-caption">
+                <input
+                  type="checkbox"
+                  {...form.register('isFeatured')}
+                  className="h-4 w-4"
+                />
+                Featured (shown in default Shop filter)
               </label>
             </div>
 
             <div className="col-span-2">
               <label className="type-caption mb-1 block">Images</label>
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={handleImageUpload}
-                disabled={uploading}
-                className="block w-full type-body"
+              <ProductImagesEditor
+                images={images}
+                onChange={(next) => form.setValue('images', next, { shouldValidate: true })}
+                onUpload={handleImageUpload}
+                disabled={isBusy}
               />
-              {uploading && (
-                <p className="type-body mt-1 text-muted-foreground">Uploading…</p>
-              )}
-              {images.length > 0 && (
-                <div className="mt-3 grid grid-cols-4 gap-2">
-                  {images.map((url: string) => (
-                    <div key={url} className="group relative">
-                      <img
-                        src={url}
-                        alt=""
-                        className="h-24 w-full rounded border border-border object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeImage(url)}
-                        className="absolute right-1 top-1 rounded bg-black/70 px-1.5 py-0.5 type-caption text-white opacity-0 group-hover:opacity-100"
-                        aria-label="Remove image"
+            </div>
+
+            {category === 'DIGITAL' && (
+              <div className="col-span-2 rounded-md border border-border bg-muted/30 p-3">
+                <label className="type-caption mb-2 block">
+                  Digital Files (customer receives download links on purchase)
+                </label>
+                <input
+                  type="file"
+                  multiple
+                  onChange={handleDigitalFileUpload}
+                  className="block w-full type-body"
+                />
+                {digitalFiles.length > 0 && (
+                  <ul className="mt-2 space-y-1">
+                    {digitalFiles.map((url) => (
+                      <li
+                        key={url}
+                        className="flex items-center justify-between gap-2 rounded border border-border bg-background px-2 py-1 type-caption-sm"
                       >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="border-t border-border pt-4">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="type-caption">
-                Variants ({variantDrafts.length})
-              </h3>
-              <button
-                type="button"
-                onClick={addVariant}
-                className="rounded border border-border px-3 py-1 type-caption hover:bg-muted"
-              >
-                + Add Variant
-              </button>
-            </div>
-
-            {variantDrafts.length === 0 && (
-              <p className="type-body text-muted-foreground">
-                No variants yet. A product with no variants can't be added to cart.
-              </p>
+                        <span className="truncate">{url.split('/').pop()}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            form.setValue(
+                              'digitalFiles',
+                              digitalFiles.filter((u) => u !== url),
+                            )
+                          }
+                          className="text-destructive hover:underline"
+                        >
+                          Remove
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {digitalFiles.length === 0 && (
+                  <p className="type-caption-sm mt-1 text-muted-foreground">
+                    No files uploaded yet.
+                  </p>
+                )}
+              </div>
             )}
 
-            <div className="space-y-2">
-              {variantDrafts.map((v, i) => (
-                <VariantSubForm
-                  key={v.key}
-                  variant={v}
-                  index={i}
-                  onChange={(updated) => updateVariantDraft(i, updated)}
-                  onRemove={() => removeVariantDraft(i)}
-                />
-              ))}
+            <div>
+              <label className="type-caption mb-1 block">Etsy URL</label>
+              <input
+                {...form.register('etsyUrl')}
+                className={inputClass}
+                placeholder="https://etsy.com/…"
+              />
+            </div>
+
+            <div>
+              <label className="type-caption mb-1 block">GumRoad URL</label>
+              <input
+                {...form.register('gumroadUrl')}
+                className={inputClass}
+                placeholder="https://gumroad.com/…"
+              />
+            </div>
+
+            <div className="col-span-2">
+              <label className="type-caption mb-1 block">Related Products</label>
+              <RelatedProductsPicker
+                value={relatedProductIds}
+                excludeId={product?.id}
+                onChange={setRelatedProductIds}
+              />
             </div>
           </div>
+
+          {usesVariants && (
+            <div className="border-t border-border pt-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="type-caption">
+                  Variants ({variantDrafts.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={addVariant}
+                  className="rounded border border-border px-3 py-1 type-caption hover:bg-muted"
+                >
+                  + Add Variant
+                </button>
+              </div>
+
+              {variantDrafts.length === 0 && (
+                <p className="type-body text-muted-foreground">
+                  No variants yet. A product with no variants can't be added to cart.
+                </p>
+              )}
+
+              <div className="space-y-2">
+                {variantDrafts.map((v, i) => (
+                  <VariantSubForm
+                    key={v.key}
+                    variant={v}
+                    index={i}
+                    onChange={(updated) => updateVariantDraft(i, updated)}
+                    onRemove={() => removeVariantDraft(i)}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="flex justify-end gap-2 pt-2">
             <button
