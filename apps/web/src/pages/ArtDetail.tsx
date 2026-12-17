@@ -95,7 +95,11 @@ export default function ArtDetail() {
           {artwork.wordSpoken && (
             <section className="mt-8">
               <h2 className="type-h3 mb-3">Spoken Word</h2>
-              <RichTextView html={artwork.wordSpoken} className="type-body" />
+              <RichTextView
+                html={artwork.wordSpoken}
+                className="type-body"
+                tight
+              />
             </section>
           )}
 

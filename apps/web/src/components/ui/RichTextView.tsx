@@ -4,31 +4,30 @@ import { sanitizeHtml, looksLikeHtml } from '@/lib/sanitize';
 export interface RichTextViewProps {
   html: string | null | undefined;
   className?: string;
+  /** Tighter paragraph spacing + line-height for poetry / spoken word. */
+  tight?: boolean;
 }
 
-/**
- * Render sanitized HTML from a database field.
- *
- * Behavior:
- *   - null/empty → renders nothing
- *   - plain text (no tags) → <p className="whitespace-pre-line">…</p>
- *     so legacy fields with `\n` still preserve line breaks
- *   - HTML → sanitized + rendered via dangerouslySetInnerHTML
- *
- * Styling: relies on Tailwind's `prose` typography plugin. If you
- * haven't installed `@tailwindcss/typography`, the base classes still
- * render fine — paragraphs, lists, and links get the browser's
- * defaults, just without the typographic polish. Add the plugin later
- * if you want prettier spacing.
- */
-export function RichTextView({ html, className }: RichTextViewProps) {
+export function RichTextView({ html, className, tight = false }: RichTextViewProps) {
   if (!html || html.trim() === '') return null;
 
   if (!looksLikeHtml(html)) {
+    const paragraphs = html
+      .split(/\n{2,}/)
+      .map((p) => p.trim())
+      .filter((p) => p !== '');
+
     return (
-      <p className={cn('whitespace-pre-line', className)}>
-        {html}
-      </p>
+      <div className={cn(tight ? 'space-y-0' : 'space-y-3', className)}>
+        {paragraphs.map((para, i) => (
+          <p
+            key={i}
+            dangerouslySetInnerHTML={{
+              __html: para.replace(/\n/g, '<br>'),
+            }}
+          />
+        ))}
+      </div>
     );
   }
 
@@ -36,13 +35,17 @@ export function RichTextView({ html, className }: RichTextViewProps) {
     <div
       className={cn(
         'prose prose-sm max-w-none',
-        'prose-p:my-2 prose-p:leading-relaxed',
+        tight ? 'prose-p:my-0' : 'prose-p:my-1',
+        tight ? 'prose-p:leading-tight' : 'prose-p:leading-relaxed',
         'prose-ul:my-2 prose-ol:my-2',
         'prose-a:text-foreground prose-a:underline',
         'text-muted-foreground',
+        tight ? 'space-y-0' : 'space-y-3',
         className,
       )}
-      dangerouslySetInnerHTML={{ __html: sanitizeHtml(html) }}
+      dangerouslySetInnerHTML={{
+        __html: sanitizeHtml(html).replace(/<p>(?:<br\s*\/?>)?\s*<\/p>/gi, ''),
+      }}
     />
   );
 }
