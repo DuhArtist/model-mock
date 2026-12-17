@@ -14,17 +14,33 @@ const router = Router();
 
 /**
  * Generate a 24-hour signed download URL for a digital file.
- * Returns null if Cloudinary config is missing.
+ *
+ * `private_download_url(publicId, format, options)` needs a REAL extension —
+ * `'auto'` is rejected by Cloudinary's /download API ("Invalid extension in
+ * transformation: auto"). We extract the extension from the source URL, and
+ * fall back to 'png' if there isn't one.
  */
-function getSignedUrl(publicId: string): string | null {
+function getSignedUrl(fileUrl: string): string | null {
   try {
-    // Cloudinary public_id may not include the extension — extract it from the URL
-    // if the caller passes the full URL.
-    const id = publicId.startsWith('http')
-      ? publicId.replace(/^.*\/upload\//, '').replace(/\.[a-z]+$/i, '')
-      : publicId;
+    const uploadIdx = fileUrl.indexOf('/upload/');
+    if (uploadIdx === -1) {
+      console.error('getSignedUrl: not a Cloudinary upload URL:', fileUrl);
+      return null;
+    }
 
-    return cloudinary.utils.private_download_url(id, 'auto', {
+    // Everything after /upload/ — includes the version segment (v123/) and the
+    // public_id, with the file extension at the end.
+    const afterUpload = fileUrl.slice(uploadIdx + '/upload/'.length);
+    const lastDot = afterUpload.lastIndexOf('.');
+    const ext =
+      lastDot !== -1
+        ? afterUpload.slice(lastDot + 1).toLowerCase()
+        : 'png';
+    // public_id = path after /upload/, minus the extension — keeps the version
+    const publicId =
+      lastDot !== -1 ? afterUpload.slice(0, lastDot) : afterUpload;
+
+    return cloudinary.utils.private_download_url(publicId, ext, {
       expires_at: Math.floor(Date.now() / 1000) + 60 * 60 * 24,
     });
   } catch (err) {
