@@ -33,7 +33,17 @@ router.post('/create-session', async (req, res, next) => {
     const variantIds = items.map((i) => i.variantId);
     const variants = await prisma.productVariant.findMany({
       where: { id: { in: variantIds } },
-      include: { product: { select: { id: true, name: true, basePrice: true, active: true } } },
+      include: {
+        product: {
+          select: {
+            id: true,
+            name: true,
+            basePrice: true,
+            active: true,
+            category: true,
+          },
+        },
+      },
     });
     const byId = new Map(variants.map((v) => [v.id, v]));
 
@@ -53,8 +63,20 @@ router.post('/create-session', async (req, res, next) => {
       (sum, l) => sum + l.unitPriceCents * l.item.quantity,
       0,
     );
-    const shippingCents =
-      subtotalCents >= FREE_SHIPPING_THRESHOLD_CENTS ? 0 : FLAT_SHIPPING_CENTS;
+
+    // Digital-only carts ship free. Any physical item in the cart
+    // (PRINT, APPAREL, CANVAS, NOVELTY) triggers the flat-rate rule:
+    // $6, waived at $75+.
+    const hasPhysicalItems = lines.some(
+      (l) => l.variant.product.category !== 'DIGITAL',
+    );
+
+    const shippingCents = !hasPhysicalItems
+      ? 0
+      : subtotalCents >= FREE_SHIPPING_THRESHOLD_CENTS
+        ? 0
+        : FLAT_SHIPPING_CENTS;
+
     const totalCents = subtotalCents + shippingCents;
 
     // Build the payload the webhook will read. Persist it in a DB row so we
@@ -95,21 +117,25 @@ router.post('/create-session', async (req, res, next) => {
             currency: 'usd',
             product_data: {
               name: l.variant.product.name,
-              description: [l.variant.size, l.variant.color].filter(Boolean).join(' · ') || undefined,
+              description:
+                [l.variant.size, l.variant.color].filter(Boolean).join(' · ') ||
+                undefined,
             },
             unit_amount: l.unitPriceCents,
           },
           quantity: l.item.quantity,
         })),
         ...(shippingCents > 0
-          ? [{
-              price_data: {
-                currency: 'usd',
-                product_data: { name: 'Shipping (US flat rate)' },
-                unit_amount: shippingCents,
+          ? [
+              {
+                price_data: {
+                  currency: 'usd',
+                  product_data: { name: 'Shipping (US flat rate)' },
+                  unit_amount: shippingCents,
+                },
+                quantity: 1,
               },
-              quantity: 1,
-            }]
+            ]
           : []),
       ],
       metadata: {

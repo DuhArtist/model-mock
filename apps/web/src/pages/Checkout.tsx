@@ -8,8 +8,6 @@ import { useCartStore, selectItemCount } from '@/stores/cart.store';
 import { useProducts } from '@/lib/queries/products';
 import { useCreateCheckoutSession, useCheckoutConfig } from '@/lib/queries/checkout';
 
-// Form shape: email + name + 5 address fields + optional notes.
-// Reuses the CheckoutRequest's shippingAddress contract.
 const formSchema = z.object({
   email: z.string().email('Invalid email'),
   customerName: z.string().min(1, 'Name is required'),
@@ -39,7 +37,6 @@ export default function Checkout() {
     defaultValues: { state: '' },
   });
 
-  // Compute cart lines by joining store IDs against products.
   const lines = (productsData?.products ?? []).flatMap((product) => {
     const item = items.find((i) => i.productId === product.id);
     if (!item) return [];
@@ -58,18 +55,25 @@ export default function Checkout() {
     (sum, l) => sum + l.unitPriceCents * l.quantity,
     0,
   );
-  const shippingCents = checkoutConfig
-  ? subtotalCents >= checkoutConfig.freeShippingThresholdCents
+
+  // Digital-only carts ship free. Any physical item in the cart triggers
+  // the flat-rate rule ($6, waived at $75+). Mirrors the server logic.
+  const hasPhysicalItems = lines.some(
+    (l) => l.product.category !== 'DIGITAL',
+  );
+  const shippingCents = !checkoutConfig
     ? 0
-    : checkoutConfig.flatShippingCents
-  : 0;
+    : !hasPhysicalItems
+      ? 0
+      : subtotalCents >= checkoutConfig.freeShippingThresholdCents
+        ? 0
+        : checkoutConfig.flatShippingCents;
 
   const totalCents = subtotalCents + shippingCents;
 
-  // Redirect to shop if cart is empty (and products have loaded).
   useEffect(() => {
     if (!productsLoading && itemCount === 0) {
-      // Don't auto-redirect per decision 2A; render the empty message below.
+      // Don't auto-redirect; render the empty message below.
     }
   }, [productsLoading, itemCount]);
 
@@ -78,9 +82,6 @@ export default function Checkout() {
       toast.error('Your cart is empty.');
       return;
     }
-    // Guard: if any cart line failed to resolve against the product list, the
-    // checkout route would 400 with "Variant X not found". Catch it here so the
-    // user gets a clear message instead of a generic error toast.
     if (lines.length !== items.length) {
       toast.error('Some items in your cart are no longer available. Open your cart to remove them.');
       return;
