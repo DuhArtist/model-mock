@@ -1,4 +1,3 @@
-import type { Order } from '@duhartist/shared';
 import { resend, FROM_EMAIL, REPLY_TO_EMAIL } from './resend.js';
 import { renderOrderConfirmationHtml } from './templates/order-confirmation.js';
 
@@ -7,6 +6,7 @@ export type SendableOrderItem = {
   priceAtPurchase: number;
   productName: string;
   variantLabel: string;
+  /** @deprecated — files are now attached directly. */
   digitalDownloads?: string[];
 };
 
@@ -19,17 +19,32 @@ export type SendableOrder = {
     shippingCents: number;
     taxCents: number;
     totalCents: number;
-    shippingAddress: { line1: string; line2?: string | null; city: string; state: string; zip: string; country: string };
+    shippingAddress: {
+      line1: string;
+      line2?: string | null;
+      city: string;
+      state: string;
+      zip: string;
+      country: string;
+    };
     createdAt: string;
     updatedAt: string;
     [key: string]: unknown;
   };
   items: SendableOrderItem[];
-  shippingAddress: { line1: string; line2?: string | null; city: string; state: string; zip: string; country: string };
+  shippingAddress: {
+    line1: string;
+    line2?: string | null;
+    city: string;
+    state: string;
+    zip: string;
+    country: string;
+  };
+  attachments?: Array<{ path: string; filename: string }>;
 };
 
 export async function sendOrderConfirmation(details: SendableOrder): Promise<void> {
-  const { order } = details;
+  const { order, attachments } = details;
 
   const subject = `Order ${order.orderNumber} confirmed`;
   const html = renderOrderConfirmationHtml(details);
@@ -40,13 +55,18 @@ export async function sendOrderConfirmation(details: SendableOrder): Promise<voi
     replyTo: REPLY_TO_EMAIL,
     subject,
     html,
+    ...(attachments && attachments.length > 0 ? { attachments } : {}),
   });
 
   if (error) {
-    // Log but never throw — the order already committed in the webhook transaction.
     console.error(`Order confirmation email failed for ${order.orderNumber}:`, error);
     return;
   }
 
-  console.log(`Order confirmation sent to ${order.email} (${order.orderNumber})`);
+  console.log(
+    `Order confirmation sent to ${order.email} (${order.orderNumber})` +
+      (attachments && attachments.length > 0
+        ? ` — ${attachments.length} attachment(s)`
+        : ''),
+  );
 }

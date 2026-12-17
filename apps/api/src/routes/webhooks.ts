@@ -315,9 +315,9 @@ function isPrismaUniqueViolation(err: unknown): boolean {
 async function sendConfirmation(order: OrderWithJoinedItems): Promise<void> {
   const { items: _items, ...orderRest } = order;
 
-  // For digital products, fetch each product's digitalFiles and sign them.
-  // Build a map: orderItem.id -> signedUrls[]
-  const digitalDownloadsByItemId = new Map<string, string[]>();
+  // For digital products, fetch each product's digitalFiles and attach them
+  // directly to the email — no signed URLs, no download links.
+  const attachments: Array<{ path: string; filename: string }> = [];
 
   const digitalProductIds = [
     ...new Set(
@@ -338,8 +338,14 @@ async function sendConfirmation(order: OrderWithJoinedItems): Promise<void> {
     for (const item of order.items) {
       if (item.product?.category === 'DIGITAL' && item.productId) {
         const files = byId.get(item.productId) ?? [];
-        const signed = files.map(getSignedUrl).filter((u): u is string => !!u);
-        digitalDownloadsByItemId.set(item.id, signed);
+        for (const fileUrl of files) {
+          // Extract a readable filename from the URL (last path segment)
+          const filename = fileUrl.split('/').pop() ?? 'download';
+          attachments.push({
+            path: fileUrl,
+            filename,
+          });
+        }
       }
     }
   }
@@ -353,16 +359,17 @@ async function sendConfirmation(order: OrderWithJoinedItems): Promise<void> {
     },
     items: order.items.map((item) => {
       const snapshot = item.productSnapshot as unknown as ProductSnapshot;
-      const digitalDownloads = digitalDownloadsByItemId.get(item.id);
       return {
         quantity: item.quantity,
         priceAtPurchase: item.priceAtPurchase,
         productName: snapshot.name,
         variantLabel: snapshot.variantLabel ?? 'One size',
-        digitalDownloads, // undefined = not a digital item; string[] = download links
+        // No digitalDownloads links anymore — files are attached
+        digitalDownloads: undefined,
       };
     }),
     shippingAddress: order.shippingAddress as SendableOrder['shippingAddress'],
+    attachments,
   };
 
   await sendOrderConfirmation(sendable).catch((err) => {
