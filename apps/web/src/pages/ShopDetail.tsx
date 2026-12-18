@@ -139,7 +139,7 @@ export default function ShopDetail() {
       <div className="mt-6 grid grid-cols-1 gap-10 md:grid-cols-2">
         {/* Gallery — featured image + horizontal thumbs */}
         <div>
-          <div className="aspect-square overflow-hidden rounded-lg bg-muted">
+          <div className="overflow-hidden rounded-lg bg-muted">
             {activeImage ? (
               <img
                 src={activeImage}
@@ -184,8 +184,8 @@ export default function ShopDetail() {
 
         {/* Info + purchase controls */}
         <div>
-          <h1 className="type-h1">{product.name}</h1>
-          <p className="type-body-lg mt-1">${(unitPrice / 100).toFixed(2)}</p>
+          <h1 className="type-h2">{product.name}</h1>
+          <p className="type-body-md">${(unitPrice / 100).toFixed(2)}</p>
 
           {product.description && (
             <RichTextView
