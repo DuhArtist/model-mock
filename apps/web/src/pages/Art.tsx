@@ -69,7 +69,7 @@ export default function Art() {
 
       {artworks.length > 0 && (
         <>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
 
             {artworks.map((a, i) => (
               <Link key={a.id} to={`/art/${a.slug}`} className="block">
@@ -83,7 +83,7 @@ export default function Art() {
                 </div>
                 <h3 className="type-h4 mt-1">{a.title}</h3>
                 {a.medium && (
-                  <p className="type-caption-sm text-muted-foreground">
+                  <p className="type-caption-sm mb-4 text-muted-foreground">
                     {a.medium}
                     {a.year && ` · ${a.year}`}
                   </p>

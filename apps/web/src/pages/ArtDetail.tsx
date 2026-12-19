@@ -77,7 +77,7 @@ export default function ArtDetail() {
           {/* Hue bar under the title */}
           <HueBar src={hueBarSrc} size="sm" className="mb-4 mt-3" />
 
-          <div className="type-body text-muted-foreground">
+          <div className="type-body">
             {artwork.medium && <p>{artwork.medium}</p>}
             {artwork.dimensions && <p>{artwork.dimensions}</p>}
             {artwork.year && <p>{artwork.year}</p>}
@@ -86,7 +86,7 @@ export default function ArtDetail() {
           {/* DuhStory — description as HTML or plain text */}
           {artwork.description && (
             <section className="mt-4">
-              <h2 className="type-h3 mb-2">DuhStory</h2>
+              <h2 className="type-h3 mb-1">DuhStory</h2>
               <RichTextView html={artwork.description} className="type-body" />
             </section>
           )}
@@ -94,7 +94,7 @@ export default function ArtDetail() {
           {/* Word Spoken — poetry, rich text (bold + line breaks preserved) */}
           {artwork.wordSpoken && (
             <section className="mt-8">
-              <h2 className="type-h3 mb-2">Spoken Word</h2>
+              <h2 className="type-h3 mb-1">Spoken Word</h2>
               <RichTextView
                 html={artwork.wordSpoken}
                 className="type-body"

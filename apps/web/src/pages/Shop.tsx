@@ -55,13 +55,10 @@ export default function Shop() {
       size="default"
       className="pt-(--spacing-section-top-mobile) sm:pt-(--spacing-section-top-desktop) pb-section"
     >
-      <h1 className="type-h2">Shop</h1>
-      <p className="type-caption mb-4 text-muted-foreground">{activeLabel}</p>
-      <p className="type-body-lg mb-8 text-muted-foreground">
-        Prints, apparel, and small goods.
-      </p>
+      <h1 className="type-h2 mb-1">Shop</h1>
+      <p className="type-caption mb-3 text-muted-foreground">{activeLabel}</p>
 
-      <div className="mb-8">
+      <div className="mb-7">
         <FilterButtons
           options={FILTER_OPTIONS}
           value={filter}
@@ -86,7 +83,7 @@ export default function Shop() {
 
       {products.length > 0 && (
         <>
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {products.map((p, i) => (
               <ProductCard key={p.id} product={p} priority={i < 3} />
             ))}

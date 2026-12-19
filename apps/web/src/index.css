@@ -103,10 +103,17 @@
   .type-h3 {
     font-family: var(--font-heading);
     font-weight: 400;
-    font-size: clamp(1.25rem, 1.5vw + 0.5rem, 1.625rem); /* 20 → 26px */
+    font-size: clamp(1.15rem, 1.5vw + 0.5rem, 1.625rem); /* 20 → 26px */
     line-height: 1.25;
   }
   .type-h4 {
+    font-family: var(--font-heading);
+    font-weight: 500;
+    font-size: 1rem;         /* 15px */
+    line-height: 1.5;
+    letter-spacing: -0.005em;
+  }
+  .type-h5 {
     font-family: var(--font-heading);
     font-weight: 500;
     font-size: 1rem;         /* 15px */
@@ -141,6 +148,16 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
     opacity: 0.7;
+  }
+
+   .type-caption-md {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    font-size: 0.75rem;            /* 12px */
+    line-height: 1.4;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.6;
   }
 
   .type-caption-nav {

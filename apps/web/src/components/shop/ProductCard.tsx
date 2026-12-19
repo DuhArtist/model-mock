@@ -24,7 +24,7 @@ export function ProductCard({ product, priority = false }: Props) {
             alt={product.name}
             loading={priority ? 'eager' : 'lazy'}
             {...(priority ? { fetchpriority: 'high' } : {})}
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+            className="h-full w-full object-cover rounded-xs"
           />
         ) : (
           <div className="type-caption flex aspect-square items-center justify-center text-muted-foreground">
@@ -32,9 +32,9 @@ export function ProductCard({ product, priority = false }: Props) {
           </div>
         )}
       </div>
-      <div className="mt-3 text-left">
+      <div className="mt-1 text-left">
         <h3 className="type-h4">{product.name}</h3>
-        <p className="type-body mt-1 text-muted-foreground">
+        <p className="type-caption-md mb-2 text-muted-foreground">
           ${(price / 100).toFixed(2)}
           {variantCount > 1 && (
             <span className="type-caption ml-2">

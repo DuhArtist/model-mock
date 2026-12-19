@@ -51,14 +51,14 @@ export function MiniProductCard({ product, priority = false }: Props) {
   return (
     <div className="group flex flex-col overflow-hidden rounded-sm border border-border bg-card transition-colors hover:border-foreground/20">
       <Link to={`/shop/${product.slug}`} className="block">
-        <div className="aspect-square overflow-hidden bg-muted">
+        <div className="overflow-hidden bg-muted">
           {product.images[0] ? (
             <img
               src={product.images[0]}
               alt={product.name}
               loading={priority ? 'eager' : 'lazy'}
               {...(priority ? { fetchpriority: 'high' } : {})}
-              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              className="h-full w-full object-cover"
             />
           ) : (
             <div className="type-caption flex h-full items-center justify-center text-muted-foreground">
@@ -69,10 +69,10 @@ export function MiniProductCard({ product, priority = false }: Props) {
       </Link>
 
       <div className="flex flex-1 flex-col p-3">
-        <Link to={`/shop/${product.slug}`} className="hover:underline">
+        <Link to={`/shop/${product.slug}`} className="">
           <h4 className="type-h4">{product.name}</h4>
         </Link>
-        <p className="type-body mt-1 text-muted-foreground">
+        <p className="type-body text-muted-foreground">
           ${(displayPrice / 100).toFixed(2)}
         </p>
 

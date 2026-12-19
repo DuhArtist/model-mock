@@ -77,18 +77,18 @@ export default function Music() {
                   alt={latestRelease.title}
                   loading="eager"
                   fetchpriority="high"
-                  className="h-full w-full object-cover"
+                  className="h-full w-full rounded-sm object-cover"
                 />
               </Link>
             </div>
             <div className="md:col-span-3">
-              <p className="type-caption mb-3 text-muted-foreground">
+              <p className="type-caption mb-1 text-muted-foreground">
                 Spotlight release ·{' '}
                 {new Date(latestRelease.releaseDate).getFullYear()}
               </p>
-              <h2 className="type-h2 mb-4">{latestRelease.title}</h2>
+              <h2 className="type-h2 mb-2">{latestRelease.title}</h2>
               {latestRelease.description && (
-                <p className="type-body mb-6 max-w-lg text-muted-foreground">
+                <p className="type-body mb-4 max-w-lg text-muted-foreground">
                   {latestRelease.description}
                 </p>
               )}
@@ -101,7 +101,7 @@ export default function Music() {
         </>
       )}
 
-      <div className="mb-10 flex justify-center">
+      <div className="mb-9 flex justify-center">
         <FilterButtons
           options={FILTER_OPTIONS}
           value={type}
@@ -126,7 +126,7 @@ export default function Music() {
       {visibleTypes.map((t) => (
         <section key={t} className="mb-12 last:mb-0">
           <div className="mb-4 flex items-end justify-between gap-4">
-            <h2 className="type-h2">{TYPE_LABELS[t]}</h2>
+            <h2 className="type-h3">{TYPE_LABELS[t]}</h2>
             <span className="type-caption text-muted-foreground">
               {grouped[t]?.length ?? 0}{' '}
               {grouped[t]?.length === 1 ? 'release' : 'releases'}
@@ -139,7 +139,7 @@ export default function Music() {
                 to={`/music/${r.slug}`}
                 className="group block w-[220px]"
               >
-                <div className="aspect-square overflow-hidden bg-muted">
+                <div className="aspect-square overflow-hidden rounded-sm bg-muted">
                   <RevealImage
                     src={r.coverImage}
                     alt={r.title}
@@ -148,7 +148,7 @@ export default function Music() {
                     className="h-full w-full object-cover"
                   />
                 </div>
-                <h3 className="type-h4 mt-3">{r.title}</h3>
+                <h3 className="type-h4 mt-1">{r.title}</h3>
                 <p className="type-caption mt-1 text-muted-foreground">
                   {new Date(r.releaseDate).getFullYear()}
                 </p>
