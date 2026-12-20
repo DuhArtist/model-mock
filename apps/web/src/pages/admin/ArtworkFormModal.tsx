@@ -20,6 +20,8 @@ import { RichTextEditor } from '@/components/ui/RichTextEditor';
 import { UploadButton } from '@/components/admin/UploadButton';
 import { TrackPicker } from '@/components/admin/TrackPicker';
 import { ConnectedProductsPicker } from '@/components/admin/ConnectedProductsPicker';
+import { RelatedArtworksPicker } from '@/components/admin/RelatedArtworksPicker';
+import { ProductImagesEditor } from '@/components/admin/ProductImagesEditor';
 
 const inputClass =
   'flex h-10 w-full rounded-md border border-border bg-background px-3 py-2 type-body ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
@@ -34,6 +36,7 @@ const CREATE_DEFAULTS: Partial<CreateArtworkInput> = {
   slug: '',
   description: null,
   imageUrl: '',
+  imageUrls: [],
   cloudinaryPublicId: null,
   dimensions: '11 x 17in',
   medium: 'Sketch & Charcoal w/ Digital Color',
@@ -48,15 +51,24 @@ const CREATE_DEFAULTS: Partial<CreateArtworkInput> = {
   wordSpoken: null,
   hueBarUrl: null,
   connectedProductIds: [],
+  relatedArtworkIds: [],
 };
 
 function artworkToForm(a: Artwork | null): Partial<CreateArtworkInput> {
   if (!a) return CREATE_DEFAULTS;
+  // imageUrls array — fall back to [imageUrl] if imageUrls empty
+  const urls =
+    a.imageUrls && a.imageUrls.length > 0
+      ? a.imageUrls
+      : a.imageUrl
+        ? [a.imageUrl]
+        : [];
   return {
     title: a.title,
     slug: a.slug,
     description: a.description,
     imageUrl: a.imageUrl,
+    imageUrls: urls,
     cloudinaryPublicId: a.cloudinaryPublicId,
     dimensions: a.dimensions,
     medium: a.medium,
@@ -73,6 +85,7 @@ function artworkToForm(a: Artwork | null): Partial<CreateArtworkInput> {
       (a as { connectedProducts?: { id: string }[] }).connectedProducts?.map(
         (p) => p.id,
       ) ?? [],
+    relatedArtworkIds: [],
   };
 }
 
@@ -82,6 +95,14 @@ function connectedIdsFrom(a: Artwork | null): string[] {
       (p) => p.id,
     ) ?? []
   );
+}
+
+function relatedIdsFrom(a: Artwork | null): string[] {
+  if (!a) return [];
+  const explicit = (a as { relatedArtworkIds?: string[] }).relatedArtworkIds;
+  if (explicit && explicit.length > 0) return explicit;
+  const related = (a as { relatedArtworks?: { id: string }[] }).relatedArtworks;
+  return related?.map((r) => r.id) ?? [];
 }
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -99,13 +120,14 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
   const { data: collectionsData } = useCollections();
   const { data: hueBars } = useHueBars();
 
-  // Fetch the full artwork (with connectedProducts) when editing — the
-  // list row from AdminArtworks does NOT include connectedProducts.
   const { data: fullArtwork } = useArtworkBySlug(artwork?.slug);
   const source = fullArtwork ?? artwork;
 
   const [connectedProductIds, setConnectedProductIds] = useState<string[]>(
     () => connectedIdsFrom(artwork),
+  );
+  const [relatedArtworkIds, setRelatedArtworkIds] = useState<string[]>(
+    () => relatedIdsFrom(artwork),
   );
 
   const form = useForm<CreateArtworkInput>({
@@ -113,24 +135,43 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
     defaultValues: artworkToForm(artwork),
   });
 
-  // Sync form + connectedProductIds when the full artwork arrives (or when
-  // the modal opens for a different artwork). The dep `fullArtwork !== undefined`
-  // is a boolean flip — `artwork.id` alone doesn't change on fetch resolution.
   useEffect(() => {
     const next = fullArtwork ?? artwork;
     form.reset(artworkToForm(next));
     setConnectedProductIds(connectedIdsFrom(next));
+    setRelatedArtworkIds(relatedIdsFrom(next));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [artwork?.id, fullArtwork !== undefined]);
 
+  async function handleImageUpload(url: string) {
+    const current = form.getValues('imageUrls') ?? [];
+    const next = [...current, url];
+    form.setValue('imageUrls', next, { shouldValidate: true });
+    // First image becomes the primary imageUrl (backwards compat)
+    const first = next[0];
+    if (first && !form.getValues('imageUrl')) {
+      form.setValue('imageUrl', first, { shouldValidate: true });
+    }
+  }
+
   const onSubmit = form.handleSubmit(async (values) => {
+    const imageUrls = values.imageUrls ?? [];
+    const primaryImageUrl = imageUrls[0];
+    if (!primaryImageUrl) {
+      toast.error('At least one image is required');
+      return;
+    }
+
     const payload: CreateArtworkInput = {
       ...values,
+      imageUrl: primaryImageUrl,
+      imageUrls,
       price:
         values.price === null || values.price === undefined
           ? null
           : Math.round(values.price * 100),
       connectedProductIds,
+      relatedArtworkIds,
     };
 
     try {
@@ -148,10 +189,10 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
   });
 
   const isSaving = create.isPending || update.isPending;
-  const currentImageUrl = form.watch('imageUrl');
   const description = form.watch('description') ?? '';
   const muse = form.watch('muse') ?? '';
   const wordSpoken = form.watch('wordSpoken') ?? '';
+  const imageUrls = form.watch('imageUrls') ?? [];
 
   return (
     <div
@@ -221,18 +262,18 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
             </div>
 
             <div className="col-span-2">
-              <label className="type-caption mb-1 block">Image *</label>
-              <UploadButton
-                kind="image"
-                value={currentImageUrl || null}
-                onChange={(url, publicId) => {
-                  form.setValue('imageUrl', url, { shouldValidate: true });
-                  form.setValue('cloudinaryPublicId', publicId);
-                }}
+              <label className="type-caption mb-1 block">Images *</label>
+              <ProductImagesEditor
+                images={imageUrls}
+                onChange={(next) =>
+                  form.setValue('imageUrls', next, { shouldValidate: true })
+                }
+                onUpload={handleImageUpload}
+                disabled={isSaving}
               />
-              {form.formState.errors.imageUrl && (
+              {form.formState.errors.imageUrls && (
                 <p className="type-caption mt-1 text-destructive">
-                  {form.formState.errors.imageUrl.message}
+                  {form.formState.errors.imageUrls.message}
                 </p>
               )}
             </div>
@@ -334,6 +375,15 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
               />
             </div>
 
+            <div className="col-span-2">
+              <label className="type-caption mb-1 block">Related Artworks</label>
+              <RelatedArtworksPicker
+                value={relatedArtworkIds}
+                excludeId={artwork?.id}
+                onChange={setRelatedArtworkIds}
+              />
+            </div>
+
             <div className="col-span-2 flex items-center gap-2">
               <input
                 type="checkbox"
@@ -358,7 +408,7 @@ export function ArtworkFormModal({ artwork, onClose }: Props) {
             </button>
             <button
               type="submit"
-              disabled={isSaving || !currentImageUrl}
+              disabled={isSaving || imageUrls.length === 0}
               className="rounded-md bg-primary px-4 py-2 type-body font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {isSaving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Artwork'}

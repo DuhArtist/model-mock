@@ -45,13 +45,13 @@ export function Hero({ artworks }: HeroProps) {
               Atlanta pin-up artist and creative, enjoy the music and engage with color. Art and sound from the same soul. 
             </p>
             <div className="flex flex-wrap gap-3">
-              <ButtonLink to="/art">View art</ButtonLink>
+              <ButtonLink to="/about">Hue, is DuhArtist?</ButtonLink>
               <ButtonLink
-                to="/music"
+                to="/contact"
                 variant="outline"
-                className="border-background/40 bg-transparent text-background hover:bg-background/10 hover:text-background"
+                className="border-background/40 bg-transparent text-background"
               >
-                Hear music
+                Contact
               </ButtonLink>
             </div>
           </div>

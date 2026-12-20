@@ -1,14 +1,11 @@
 import { useMemo, useState } from 'react';
 import { productCategorySchema, type ProductCategory } from '@duhartist/shared';
 import { useShopInfinite } from '@/lib/queries/shop-infinite';
+import { useCollections } from '@/lib/queries/collections';
 import { Container } from '@/components/layout/Container';
-import { ProductCard } from '@/components/shop/ProductCard';
+import { MiniProductCard } from '@/components/art/MiniProductCard';
 import { FilterButtons } from '@/components/home/FilterButtons';
 
-/**
- * Featured is a pseudo-category — filters on `isFeatured === true`
- * (not a value in productCategorySchema). It's the default on page load.
- */
 type ShopFilter = 'featured' | ProductCategory | null;
 
 const FILTER_OPTIONS = [
@@ -22,12 +19,30 @@ const FILTER_OPTIONS = [
 
 export default function Shop() {
   const [filter, setFilter] = useState<ShopFilter>('featured');
+  const [collection, setCollection] = useState<string | null>(null);
+
+  const { data: collectionsData } = useCollections();
+
+  const collectionOptions = useMemo(
+    () => [
+      { value: null, label: 'All collections' },
+      ...(collectionsData?.collections ?? []).map((c) => ({
+        value: c.slug,
+        label: c.title,
+      })),
+    ],
+    [collectionsData],
+  );
 
   const query = useMemo(() => {
-    if (filter === 'featured') return { featured: true as const };
-    if (filter === null) return {};
-    return { category: filter };
-  }, [filter]);
+    const base =
+      filter === 'featured'
+        ? { featured: true as const }
+        : filter === null
+          ? {}
+          : { category: filter };
+    return collection ? { ...base, collection } : base;
+  }, [filter, collection]);
 
   const {
     data,
@@ -50,20 +65,36 @@ export default function Shop() {
         ? filter.charAt(0) + filter.slice(1).toLowerCase()
         : 'All';
 
+  const activeCollection = collection
+    ? collectionsData?.collections.find((c) => c.slug === collection)?.title ?? collection
+    : null;
+
   return (
     <Container
       size="default"
       className="pt-(--spacing-section-top-mobile) sm:pt-(--spacing-section-top-desktop) pb-section"
     >
       <h1 className="type-h2 mb-1">Shop</h1>
-      <p className="type-caption mb-3 text-muted-foreground">{activeLabel}</p>
+      <p className="type-caption mb-3 text-muted-foreground">
+        {activeLabel}
+        {activeCollection ? ` · ${activeCollection}` : ''}
+      </p>
 
-      <div className="mb-7">
+      <div className="mb-4">
         <FilterButtons
           options={FILTER_OPTIONS}
           value={filter}
           onChange={(v) => setFilter(v as ShopFilter)}
           aria-label="Filter shop"
+        />
+      </div>
+
+      <div className="mb-7">
+        <FilterButtons
+          options={collectionOptions}
+          value={collection}
+          onChange={(v) => setCollection(v)}
+          aria-label="Filter shop by collection"
         />
       </div>
 
@@ -85,7 +116,7 @@ export default function Shop() {
         <>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {products.map((p, i) => (
-              <ProductCard key={p.id} product={p} priority={i < 3} />
+              <MiniProductCard key={p.id} product={p} fullProduct={p} priority={i < 3} />
             ))}
           </div>
 
@@ -95,7 +126,7 @@ export default function Shop() {
                 type="button"
                 onClick={() => fetchNextPage()}
                 disabled={isFetchingNextPage}
-                className="type-body rounded-md border border-border px-6 py-2 transition-colors hover:border-foreground/40 disabled:opacity-50"
+                className="type-body rounded-md border border-border px-6 py-2 disabled:opacity-50"
               >
                 {isFetchingNextPage ? 'Loading…' : 'Load more'}
               </button>

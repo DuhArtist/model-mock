@@ -1,12 +1,8 @@
 import { z } from 'zod';
 import { paginationSchema } from './common.js';
 
-// Price is stored as integer cents everywhere (DB, API wire, shared types).
-// The frontend converts to dollars only for display.
 const priceCentsSchema = z.number().int().nonnegative().nullable();
 
-// TipTap HTML — the server stores whatever TipTap produces; render-side sanitizes.
-// We only sanity-check that the string doesn't contain <script> at the boundary.
 const htmlStringSchema = z
   .string()
   .refine((v) => !/<script\b/i.test(v), 'HTML must not contain <script> tags');
@@ -17,6 +13,7 @@ export const artworkSchema = z.object({
   slug: z.string(),
   description: z.string().nullable(),
   imageUrl: z.string().url(),
+  imageUrls: z.array(z.string().url()).default([]),
   cloudinaryPublicId: z.string().nullable(),
   dimensions: z.string().nullable(),
   medium: z.string().nullable(),
@@ -25,7 +22,6 @@ export const artworkSchema = z.object({
   price: priceCentsSchema,
   sortOrder: z.number().int().min(0),
 
-  // Phase Polish additions
   muse: z.string().nullable(),
   wordSpoken: z.string().nullable(),
   hueBarUrl: z.string().nullable(),
@@ -42,7 +38,6 @@ export const artworkSchema = z.object({
 
   audioCompanionId: z.string().nullable(),
 
-  // Deprecated — kept during migration window so old API responses still parse.
   soundsLikeId: z.string().nullable(),
 
   createdAt: z.string().datetime(),
@@ -69,22 +64,23 @@ export const createArtworkSchema = artworkSchema
     year: z.number().int().nullable().optional(),
     available: z.boolean().optional(),
     price: priceCentsSchema.optional(),
-    // Server will compute this; client may pass but it's ignored on create.
     sortOrder: z.number().int().optional(),
 
+    imageUrls: z.array(z.string().url()).default([]).optional(),
+
     muse: htmlStringSchema.nullable().optional(),
-    wordSpoken: z.string().nullable().optional(), // plain text; preserve \n
+    wordSpoken: z.string().nullable().optional(),
     hueBarUrl: z.string().nullable().optional(),
 
     collectionId: z.string().nullable().optional(),
     audioCompanionId: z.string().nullable().optional(),
-    soundsLikeId: z.string().nullable().optional(), // deprecated
+    soundsLikeId: z.string().nullable().optional(),
 
     connectedProductIds: z.array(z.string()).optional(),
+    relatedArtworkIds: z.array(z.string()).optional(),
   });
 export type CreateArtworkInput = z.infer<typeof createArtworkSchema>;
 
-// Shape returned by GET /api/artworks/by-slug/:slug
 export const artworkWithRelationsSchema = artworkSchema.extend({
   audioCompanion: z
     .object({
@@ -117,7 +113,19 @@ export const artworkWithRelationsSchema = artworkSchema.extend({
       }),
     )
     .optional(),
-  // Deprecated for one release cycle:
+  relatedArtworks: z
+    .array(
+      z.object({
+        id: z.string(),
+        title: z.string(),
+        slug: z.string(),
+        imageUrl: z.string().url(),
+        imageUrls: z.array(z.string().url()).optional(),
+        medium: z.string().nullable().optional(),
+        year: z.number().int().nullable().optional(),
+      }),
+    )
+    .optional(),
   soundsLike: z
     .object({
       id: z.string(),

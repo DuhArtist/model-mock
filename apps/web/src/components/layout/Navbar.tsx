@@ -267,109 +267,118 @@ export function Navbar() {
         </div>
       </header>
 
-      {/* ---------- Mobile drawer ---------- */}
-      {mobileOpen && (
+            {/* ---------- Mobile drawer ---------- */}
+      <div
+        className={cn(
+          'fixed inset-0 z-50 lg:hidden',
+          mobileOpen ? 'pointer-events-auto' : 'pointer-events-none',
+        )}
+      >
         <div
-          className="fixed inset-0 z-50 lg:hidden"
+          className={cn(
+            'absolute inset-0 bg-black/50 transition-opacity duration-200',
+            mobileOpen ? 'opacity-100' : 'opacity-0',
+          )}
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+        <div
+          id="mobile-nav-drawer"
           role="dialog"
           aria-modal="true"
           aria-labelledby="mobile-nav-title"
+          aria-hidden={!mobileOpen}
+          className={cn(
+            'absolute inset-y-0 left-0 flex w-full max-w-xs flex-col bg-background shadow-(--shadow-drawer)',
+            'transition-transform duration-[220ms] ease-out',
+            mobileOpen ? 'translate-x-0' : '-translate-x-full',
+          )}
         >
-          <div
-            className="absolute inset-0 bg-black/50"
-            onClick={() => setMobileOpen(false)}
-            aria-hidden="true"
-          />
-          <div
-            id="mobile-nav-drawer"
-            className="absolute inset-y-0 right-0 flex w-full max-w-xs flex-col bg-background shadow-(--shadow-drawer)"
-          >
-            <div className="flex h-16 items-center justify-between border-b border-border px-(--spacing-gutter)">
-              <span id="mobile-nav-title" className="type-h3">Menu</span>
-              <button
-                ref={closeButtonRef}
-                type="button"
-                onClick={() => setMobileOpen(false)}
-                className="rounded-md p-2 text-muted-foreground transition-colors hover:text-foreground"
-                aria-label="Close menu"
-              >
-                <X className="size-5" aria-hidden="true" />
-              </button>
-            </div>
-            <nav className="flex-1 overflow-y-auto px-3 py-6" aria-label="Main">
-              <ul className="space-y-1">
-                {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
-                  <li key={to}>
-                    <NavLink
-                      to={to}
-                      end={end}
-                      onClick={() => setMobileOpen(false)}
-                      className={({ isActive }) =>
-                        cn(
-                          'type-body flex items-center gap-3 rounded-md px-3 py-2.5 transition-colors',
-                          isActive
-                            ? 'bg-muted font-medium text-foreground'
-                            : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
-                        )
-                      }
-                    >
-                      <Icon className="size-4 shrink-0" aria-hidden="true" />
-                      {label}
-                    </NavLink>
-                  </li>
-                ))}
-              </ul>
-
-              <div className="mt-6 space-y-1">
-                <NavDropdown label="Connect">
-                  <ul className="space-y-0.5">
-                    {CONNECT_ITEMS.map((item) => (
-                      <li key={item.label}>
-                        <NavSubmenuItem
-                          to={item.to}
-                          onClick={() => setMobileOpen(false)}
-                        >
-                          {item.label}
-                        </NavSubmenuItem>
-                      </li>
-                    ))}
-                  </ul>
-                </NavDropdown>
-
-                <NavDropdown label="Music Pages">
-                  <ul className="space-y-0.5">
-                    {MUSIC_PAGES.map((item) => (
-                      <li key={item.label}>
-                        <NavSubmenuItem href={item.href}>
-                          {item.label}
-                        </NavSubmenuItem>
-                      </li>
-                    ))}
-                  </ul>
-                </NavDropdown>
-
-                {isAdmin && (
+          <div className="flex h-16 items-center justify-between border-b border-border px-(--spacing-gutter)">
+            <span id="mobile-nav-title" className="type-h3">Menu</span>
+            <button
+              ref={closeButtonRef}
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              className="rounded-md p-2 text-muted-foreground transition-colors hover:text-foreground"
+              aria-label="Close menu"
+            >
+              <X className="size-5" aria-hidden="true" />
+            </button>
+          </div>
+          <nav className="flex-1 overflow-y-auto px-3 py-6" aria-label="Main">
+            <ul className="space-y-1">
+              {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+                <li key={to}>
                   <NavLink
-                    to="/admin"
+                    to={to}
+                    end={end}
                     onClick={() => setMobileOpen(false)}
                     className={({ isActive }) =>
                       cn(
-                        'type-body flex items-center gap-3 rounded-md px-3 py-2 transition-colors',
+                        'type-body flex items-center gap-3 rounded-md px-3 py-2.5 transition-colors',
                         isActive
                           ? 'bg-muted font-medium text-foreground'
                           : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
                       )
                     }
                   >
-                    <Lock className="size-4 shrink-0" aria-hidden="true" />
-                    Admin
+                    <Icon className="size-4 shrink-0" aria-hidden="true" />
+                    {label}
                   </NavLink>
-                )}
-              </div>
-            </nav>
-          </div>
+                </li>
+              ))}
+            </ul>
+
+            <div className="mt-6 space-y-1">
+              <NavDropdown label="Connect">
+                <ul className="space-y-0.5">
+                  {CONNECT_ITEMS.map((item) => (
+                    <li key={item.label}>
+                      <NavSubmenuItem
+                        to={item.to}
+                        onClick={() => setMobileOpen(false)}
+                      >
+                        {item.label}
+                      </NavSubmenuItem>
+                    </li>
+                  ))}
+                </ul>
+              </NavDropdown>
+
+              <NavDropdown label="Music Pages">
+                <ul className="space-y-0.5">
+                  {MUSIC_PAGES.map((item) => (
+                    <li key={item.label}>
+                      <NavSubmenuItem href={item.href}>
+                        {item.label}
+                      </NavSubmenuItem>
+                    </li>
+                  ))}
+                </ul>
+              </NavDropdown>
+
+              {isAdmin && (
+                <NavLink
+                  to="/admin"
+                  onClick={() => setMobileOpen(false)}
+                  className={({ isActive }) =>
+                    cn(
+                      'type-body flex items-center gap-3 rounded-md px-3 py-2 transition-colors',
+                      isActive
+                        ? 'bg-muted font-medium text-foreground'
+                        : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+                    )
+                  }
+                >
+                  <Lock className="size-4 shrink-0" aria-hidden="true" />
+                  Admin
+                </NavLink>
+              )}
+            </div>
+          </nav>
         </div>
-      )}
+      </div>
     </>
   );
 }

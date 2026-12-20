@@ -7,6 +7,7 @@ import { HueBar } from '@/components/layout/HueBar';
 import { useHueBar } from '@/components/layout/HueBarProvider';
 import { ProductCard } from '@/components/shop/ProductCard';
 import { FilterButtons } from './FilterButtons';
+import { MiniProductCard } from '@/components/art/MiniProductCard';
 
 const FILTER_OPTIONS = [
   { value: null, label: 'All' },
@@ -78,10 +79,15 @@ export function HomeShopGrid() {
         ) : (
           <>
             <div className="grid grid-cols-2 gap-4 sm:gap-4 md:grid-cols-3">
-              {paginated.map((p) => (
-                <ProductCard key={p.id} product={p} />
-              ))}
-            </div>
+  {paginated.map((p) => (
+    <MiniProductCard
+      key={p.id}
+      product={p}
+      fullProduct={p}
+    />
+  ))}
+</div>
+
 
             {totalPages > 1 && (
               <div className="mt-10 flex items-center justify-center gap-1">

@@ -1,11 +1,11 @@
 import { Router } from 'express';
-import { checkoutRequestSchema } from '@duhartist/shared';
+import { checkoutRequestSchema, computeSalePriceCents } from '@duhartist/shared';
 import { prisma } from '../lib/prisma.js';
 import { stripe } from '../lib/stripe.js';
 
 const router = Router();
 
-const FLAT_SHIPPING_CENTS = 600;
+const FLAT_SHIPPING_CENTS = 399;
 const FREE_SHIPPING_THRESHOLD_CENTS = 7500;
 
 /** GET /api/checkout/config — public shipping/pricing constants. */
@@ -29,6 +29,7 @@ router.post('/create-session', async (req, res, next) => {
       return;
     }
     const { items, email, customerName, shippingAddress, notes } = parsed.data;
+    const now = new Date();
 
     const variantIds = items.map((i) => i.variantId);
     const variants = await prisma.productVariant.findMany({
@@ -41,6 +42,10 @@ router.post('/create-session', async (req, res, next) => {
             basePrice: true,
             active: true,
             category: true,
+            salePriceCents: true,
+            salePercent: true,
+            saleStartAt: true,
+            saleEndAt: true,
           },
         },
       },
@@ -51,11 +56,26 @@ router.post('/create-session', async (req, res, next) => {
       const variant = byId.get(item.variantId);
       if (!variant) throw new CheckoutError(`Variant ${item.variantId} not found`);
       if (!variant.active) throw new CheckoutError(`Variant ${variant.sku} is inactive`);
-      if (!variant.product.active) throw new CheckoutError(`Product ${variant.product.name} is inactive`);
+      if (!variant.product.active)
+        throw new CheckoutError(`Product ${variant.product.name} is inactive`);
       if (variant.inventory < item.quantity) {
-        throw new CheckoutError(`Insufficient inventory for ${variant.sku} (have ${variant.inventory}, need ${item.quantity})`);
+        throw new CheckoutError(
+          `Insufficient inventory for ${variant.sku} (have ${variant.inventory}, need ${item.quantity})`,
+        );
       }
-      const unitPriceCents = variant.price ?? variant.product.basePrice;
+
+      // Price precedence:
+      // 1. variant.price (if set) — the variant's own price, no sale applies
+      // 2. active sale price on product.basePrice
+      // 3. product.basePrice (default)
+      let unitPriceCents: number;
+      if (variant.price != null) {
+        unitPriceCents = variant.price;
+      } else {
+        const salePrice = computeSalePriceCents(variant.product, now);
+        unitPriceCents = salePrice ?? variant.product.basePrice;
+      }
+
       return { variant, item, unitPriceCents };
     });
 
@@ -65,8 +85,7 @@ router.post('/create-session', async (req, res, next) => {
     );
 
     // Digital-only carts ship free. Any physical item in the cart
-    // (PRINT, APPAREL, CANVAS, NOVELTY) triggers the flat-rate rule:
-    // $6, waived at $75+.
+    // triggers the flat-rate rule ($3.99, waived at $75+).
     const hasPhysicalItems = lines.some(
       (l) => l.variant.product.category !== 'DIGITAL',
     );
@@ -79,9 +98,6 @@ router.post('/create-session', async (req, res, next) => {
 
     const totalCents = subtotalCents + shippingCents;
 
-    // Build the payload the webhook will read. Persist it in a DB row so we
-    // don't hit Stripe's 500-char metadata cap and so the exact priced lines
-    // survive independently of later product/variant edits.
     const payload = {
       items,
       email,
@@ -139,7 +155,6 @@ router.post('/create-session', async (req, res, next) => {
           : []),
       ],
       metadata: {
-        // Only the row ID — the payload lives in pending_checkouts.
         pendingCheckoutId: pending.id,
       },
       success_url: `${process.env.WEB_URL ?? 'http://localhost:5173'}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,

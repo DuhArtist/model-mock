@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { useCartStore, selectItemCount } from '@/stores/cart.store';
 import { useProducts } from '@/lib/queries/products';
 import { useCreateCheckoutSession, useCheckoutConfig } from '@/lib/queries/checkout';
+import { computeSalePriceCents } from '@duhartist/shared';
 
 const formSchema = z.object({
   email: z.string().email('Invalid email'),
@@ -38,18 +39,27 @@ export default function Checkout() {
   });
 
   const lines = (productsData?.products ?? []).flatMap((product) => {
-    const item = items.find((i) => i.productId === product.id);
-    if (!item) return [];
-    const variant = product.variants.find((v) => v.id === item.variantId);
-    if (!variant) return [];
-    return [{
-      variantId: item.variantId,
-      quantity: item.quantity,
-      product,
-      variant,
-      unitPriceCents: variant.price ?? product.basePrice,
-    }];
-  });
+  const item = items.find((i) => i.productId === product.id);
+  if (!item) return [];
+  const variant = product.variants.find((v) => v.id === item.variantId);
+  if (!variant) return [];
+  const regularUnitPriceCents = variant.price ?? product.basePrice;
+  let unitPriceCents: number;
+  if (variant.price != null) {
+    unitPriceCents = variant.price;
+  } else {
+    const salePrice = computeSalePriceCents(product);
+    unitPriceCents = salePrice ?? product.basePrice;
+  }
+  return [{
+    variantId: item.variantId,
+    quantity: item.quantity,
+    product,
+    variant,
+    unitPriceCents,
+    regularUnitPriceCents,
+  }];
+});
 
   const subtotalCents = lines.reduce(
     (sum, l) => sum + l.unitPriceCents * l.quantity,
@@ -252,7 +262,18 @@ export default function Checkout() {
                         {[line.variant.size, line.variant.color].filter(Boolean).join(' · ') || 'One size'} × {line.quantity}
                       </p>
                     </div>
-                    <span>${((line.unitPriceCents * line.quantity) / 100).toFixed(2)}</span>
+                    <span>
+  {line.regularUnitPriceCents !== line.unitPriceCents ? (
+    <>
+      <span className="line-through opacity-60">
+        ${((line.regularUnitPriceCents * line.quantity) / 100).toFixed(2)}
+      </span>{' '}
+      ${((line.unitPriceCents * line.quantity) / 100).toFixed(2)}
+    </>
+  ) : (
+    <>${((line.unitPriceCents * line.quantity) / 100).toFixed(2)}</>
+  )}
+</span>
                   </div>
                 </li>
               ))}

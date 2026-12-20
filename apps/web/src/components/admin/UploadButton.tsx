@@ -12,17 +12,12 @@ export interface UploadButtonProps {
   accept?: string;
   label?: string;
   previewClassName?: string;
-  /** Called after upload succeeds. Use for e.g. extracting audio duration. */
   onUploaded?: (url: string, file: File) => void;
   disabled?: boolean;
+  /** When true, the file picker accepts multiple files and `onChange` fires once per file. */
+  multiple?: boolean;
 }
 
-/**
- * Styled upload button. Shows a preview when `value` is set, allows
- * replace or remove. Uses the existing useUploadFile hook.
- *
- * Drop-in replacement for <input type="file" /> across all admin forms.
- */
 export function UploadButton({
   kind,
   value,
@@ -32,29 +27,40 @@ export function UploadButton({
   previewClassName,
   onUploaded,
   disabled,
+  multiple = false,
 }: UploadButtonProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const upload = useUploadFile();
   const [uploading, setUploading] = useState(false);
 
-  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  async function handleFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
     setUploading(true);
     try {
-      const { url, publicId } = await upload.mutateAsync({ file, kind });
-      onChange(url, publicId);
-      onUploaded?.(url, file);
-      toast.success(`${kind === 'image' ? 'Image' : 'Audio'} uploaded`);
-    } catch (err) {
-      const msg =
-        axios.isAxiosError(err) && err.response?.data?.error
-          ? err.response.data.error
-          : 'Upload failed';
-      toast.error(msg);
+      const fileArr = Array.from(files);
+      let okCount = 0;
+      for (const file of fileArr) {
+        try {
+          const { url, publicId } = await upload.mutateAsync({ file, kind });
+          onChange(url, publicId);
+          onUploaded?.(url, file);
+          okCount++;
+        } catch (err) {
+          const msg =
+            axios.isAxiosError(err) && err.response?.data?.error
+              ? err.response.data.error
+              : 'Upload failed';
+          toast.error(`${file.name}: ${msg}`);
+        }
+      }
+      if (okCount > 0) {
+        toast.success(
+          `${kind === 'image' ? 'Image' : 'Audio'}${okCount > 1 ? 's' : ''} uploaded`,
+        );
+      }
     } finally {
       setUploading(false);
-      // reset input so re-picking the same file triggers onChange again
       if (inputRef.current) inputRef.current.value = '';
     }
   }
@@ -71,7 +77,8 @@ export function UploadButton({
         ref={inputRef}
         type="file"
         accept={accept}
-        onChange={handleFile}
+        multiple={multiple}
+        onChange={handleFiles}
         disabled={disabled || uploading}
         className="hidden"
       />
@@ -111,9 +118,7 @@ export function UploadButton({
               />
             </div>
           )}
-          {!isImage && (
-            <audio src={value} controls className="w-full" />
-          )}
+          {!isImage && <audio src={value} controls className="w-full" />}
           <div className="flex gap-2">
             <button
               type="button"

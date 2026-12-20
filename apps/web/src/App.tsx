@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { Shell } from '@/components/layout/Shell';
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
 import { AdminShell } from '@/components/layout/AdminShell';
+import { ScrollToTop } from '@/components/layout/ScrollToTop';
 
 const Home            = lazy(() => import('@/pages/Home'));
 const Music           = lazy(() => import('@/pages/Music'));
@@ -29,6 +30,7 @@ const AdminMessages = lazy(() => import('@/pages/admin/AdminMessages').then(m =>
 function App() {
   return (
     <Suspense fallback={null}>
+      <ScrollToTop />
       <Routes>
         {/* Public site — wrapped in Shell (Navbar + Footer) */}
         <Route element={<Shell />}>
@@ -38,13 +40,13 @@ function App() {
           <Route path="/art" element={<Art />} />
           <Route path="/art/:slug" element={<ArtDetail />} />
           <Route path="/shop" element={<Shop />} />
-          <Route path="shop/:slug" element={<ShopDetail />} />
+          <Route path="/shop/:slug" element={<ShopDetail />} />
           <Route path="/contact" element={<Contact />} />
           <Route path="/about" element={<About />} />
           <Route path="*" element={<NotFound />} />
-          <Route path="checkout" element={<Checkout />} />
-          <Route path="checkout/success" element={<CheckoutSuccess />} />
-          <Route path="checkout/cancel" element={<CheckoutCancel />} />
+          <Route path="/checkout" element={<Checkout />} />
+          <Route path="/checkout/success" element={<CheckoutSuccess />} />
+          <Route path="/checkout/cancel" element={<CheckoutCancel />} />
         </Route>
 
         {/* Admin login — standalone, no shell */}

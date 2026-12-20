@@ -51,44 +51,59 @@ model Artwork {
   id                 String   @id @default(cuid())
   title              String
   slug               String   @unique
-  description        String?  // now HTML (TipTap); sanitized on render
+  description        String?
   imageUrl           String
+  imageUrls          String[] @default([]) // additive — primary is imageUrls[0] ?? imageUrl
   cloudinaryPublicId String?
   dimensions         String?
   medium             String?
   year               Int?
   available          Boolean  @default(false)
-  price              Int?     // In cents (e.g., 4500 = $45.00)
+  price              Int?
   sortOrder          Int      @default(0)
 
-  // Phase Polish additions
-  muse               String?  // short prose shown as its own block
-  wordSpoken         String?  // poem; preserve newlines with whitespace-pre-line
-  hueBarUrl          String?  // /images/hue-bars/<slug>.png — falls back to default-bar.png
+  muse               String?
+  wordSpoken         String?
+  hueBarUrl          String?
 
   collectionId       String?
   collection         Collection?    @relation(fields: [collectionId], references: [id], onDelete: SetNull)
 
-  // Audio Companion: points to a Track (replaces the old soundsLike release link)
   audioCompanionId   String?
   audioCompanion     Track?         @relation("ArtworkAudioCompanion", fields: [audioCompanionId], references: [id], onDelete: SetNull)
 
-  // Legacy: keep for backwards compat during migration; drop in a later phase.
-  // Marked deprecated — remove once UI no longer reads it.
   soundsLikeId       String?
   soundsLike         MusicRelease?  @relation("ArtworkSoundsLike", fields: [soundsLikeId], references: [id], onDelete: SetNull)
 
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
-  // M-N relations (implicit join tables)
   visualCompanionOf  MusicRelease[] @relation("MusicVisualCompanions")
   connectedProducts  Product[]      @relation("ArtworkConnectedProducts")
+
+  // Related artworks — bi-directional self M-N (explicit join for ordering)
+  relatedTo          ArtworkRelated[] @relation("ArtworkRelatedSource")
+  relatedFrom        ArtworkRelated[] @relation("ArtworkRelatedTarget")
 
   @@index([collectionId])
   @@index([audioCompanionId])
   @@index([soundsLikeId])
   @@map("artworks")
+}
+
+model ArtworkRelated {
+  id         String  @id @default(cuid())
+  sourceId   String
+  targetId   String
+  sortOrder  Int     @default(0)
+
+  source     Artwork @relation("ArtworkRelatedSource", fields: [sourceId], references: [id], onDelete: Cascade)
+  target     Artwork @relation("ArtworkRelatedTarget", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, targetId])
+  @@index([sourceId, sortOrder])
+  @@index([targetId])
+  @@map("artwork_related")
 }
 
 // ============================================
@@ -99,11 +114,11 @@ model MusicRelease {
   id           String        @id @default(cuid())
   title        String
   slug         String        @unique
-  description  String?       // now HTML (TipTap)
+  description  String?
   coverImage   String
   releaseDate  DateTime
   type         ReleaseType
-  sortOrder    Int           @default(0) // scoped per `type` — starts at 1 = latest
+  sortOrder    Int           @default(0)
 
   spotifyUrl     String?
   appleMusicUrl  String?
@@ -116,10 +131,8 @@ model MusicRelease {
 
   tracks        Track[]
 
-  // Legacy back-relation: Artwork.soundsLike (deprecated)
   artworks      Artwork[] @relation("ArtworkSoundsLike")
 
-  // Phase Polish: Visual Companions (many)
   visualCompanions Artwork[] @relation("MusicVisualCompanions")
 
   @@index([releaseDate])
@@ -140,8 +153,8 @@ model Track {
   id           String   @id @default(cuid())
   title        String
   trackNumber  Int
-  durationSec  Int      // Duration in seconds — auto-filled from uploaded audio
-  audioUrl     String?  // Cloudinary URL
+  durationSec  Int
+  audioUrl     String?
   lyrics       String?
   credits      String?
 
@@ -151,7 +164,6 @@ model Track {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  // Back-relation for Artwork.audioCompanion
   audioCompanions Artwork[] @relation("ArtworkAudioCompanion")
 
   @@unique([releaseId, trackNumber])
@@ -167,19 +179,24 @@ model Product {
   id          String   @id @default(cuid())
   name        String
   slug        String   @unique
-  description String?  // now HTML (TipTap)
+  description String?
   category    ProductCategory
-  basePrice   Int      // In cents
-  images      String[] // Array of image URLs
+  basePrice   Int
+  images      String[]
   active      Boolean  @default(true)
-  sortOrder   Int      @default(0) // global scope; starts at 1 = latest
+  sortOrder   Int      @default(0)
 
-  // Phase Polish additions
   isFeatured     Boolean  @default(false)
-  digitalFiles   String[] @default([]) // Cloudinary URLs — DIGITAL only; signed on delivery
-  inventoryCount Int?     // PRINT only (variants retired for PRINT)
+  digitalFiles   String[] @default([])
+  inventoryCount Int?
   etsyUrl        String?
   gumroadUrl     String?
+
+  // Sale pricing (Phase E1)
+  salePriceCents Int?
+  salePercent    Int?
+  saleStartAt    DateTime?
+  saleEndAt      DateTime?
 
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -187,17 +204,31 @@ model Product {
   variants    ProductVariant[]
   orderItems  OrderItem[]
 
-  // M-N self-relation: related products
-  relatedTo   Product[] @relation("RelatedProducts")
-  relatedFrom Product[] @relation("RelatedProducts")
-  
-  // M-N back-relation: artworks connecting this product
+  // Related products — explicit join (replaces implicit M-N)
+  relatedTo   ProductRelated[] @relation("ProductRelatedSource")
+  relatedFrom ProductRelated[] @relation("ProductRelatedTarget")
+
   connectedArtworks Artwork[] @relation("ArtworkConnectedProducts")
 
   @@index([category])
   @@index([active])
   @@index([isFeatured])
   @@map("products")
+}
+
+model ProductRelated {
+  id         String  @id @default(cuid())
+  sourceId   String
+  targetId   String
+  sortOrder  Int     @default(0)
+
+  source     Product @relation("ProductRelatedSource", fields: [sourceId], references: [id], onDelete: Cascade)
+  target     Product @relation("ProductRelatedTarget", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, targetId])
+  @@index([sourceId, sortOrder])
+  @@index([targetId])
+  @@map("product_related")
 }
 
 enum ProductCategory {
@@ -213,7 +244,7 @@ model ProductVariant {
   sku        String   @unique
   size       String?
   color      String?
-  price      Int?     // Overrides Product.basePrice if set (cents)
+  price      Int?
   inventory  Int      @default(0)
   active     Boolean  @default(true)
 
@@ -279,11 +310,8 @@ enum OrderStatus {
 model OrderItem {
   id              String   @id @default(cuid())
   quantity        Int
-  priceAtPurchase Int      // Snapshot of variant price (cents)
+  priceAtPurchase Int
 
-  // Phase Polish: snapshot allows hard-deleting products without losing history
-  // Shape: { name: string, image: string | null, variantLabel: string | null,
-  //          productId: string, variantId: string }
   productSnapshot Json
 
   orderId         String

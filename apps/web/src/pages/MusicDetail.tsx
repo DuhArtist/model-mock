@@ -5,6 +5,7 @@ import { useMusicReleaseBySlug } from '@/lib/queries/music';
 import { cloudinaryHero, cloudinaryGrid } from '@/lib/cloudinary';
 import { Container } from '@/components/layout/Container';
 import { RichTextView } from '@/components/ui/RichTextView';
+import { FadeInImage } from '@/components/ui/FadeInImage';
 import { ExternalButtonLink } from '@/components/primitives/ButtonLink';
 
 const STREAMING_LINKS = [
@@ -76,7 +77,7 @@ export default function MusicDetail() {
 
       <div className="grid grid-cols-1 gap-10 md:grid-cols-2 md:items-start">
         <div className="aspect-square overflow-hidden bg-muted shadow-card">
-          <img
+          <FadeInImage
             src={cloudinaryHero(release.coverImage)}
             alt={release.title}
             loading="eager"
@@ -140,7 +141,7 @@ export default function MusicDetail() {
             {release.visualCompanions.map((a) => (
               <Link key={a.id} to={`/art/${a.slug}`} className="block">
                 <div className="overflow-hidden bg-muted">
-                  <img
+                  <FadeInImage
                     src={cloudinaryGrid(a.imageUrl)}
                     alt={a.title}
                     loading="lazy"

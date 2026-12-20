@@ -1,4 +1,3 @@
-import { useMemo, useState } from 'react';
 import {
   DndContext,
   closestCenter,
@@ -17,7 +16,6 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, X } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { UploadButton } from './UploadButton';
 
 interface SortableImageProps {
@@ -75,6 +73,7 @@ export interface ProductImagesEditorProps {
   onChange: (next: string[]) => void;
   onUpload: (url: string) => Promise<void> | void;
   disabled?: boolean;
+  label?: string;
 }
 
 export function ProductImagesEditor({
@@ -82,6 +81,7 @@ export function ProductImagesEditor({
   onChange,
   onUpload,
   disabled,
+  label = 'Upload images',
 }: ProductImagesEditorProps) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -102,10 +102,11 @@ export function ProductImagesEditor({
       <UploadButton
         kind="image"
         value={null}
+        multiple
         onChange={(url) => {
           if (url) void onUpload(url);
         }}
-        label="Upload image"
+        label={label}
         disabled={disabled}
       />
       {images.length > 0 && (
@@ -129,7 +130,9 @@ export function ProductImagesEditor({
         </DndContext>
       )}
       <p className="type-caption-sm text-muted-foreground">
-        Drag the grip icon to reorder. First image is the main product image.
+        {images.length === 0
+          ? 'No images yet. Upload one or more — drag to reorder after.'
+          : 'Drag the grip icon to reorder. First image is the main image.'}
       </p>
     </div>
   );

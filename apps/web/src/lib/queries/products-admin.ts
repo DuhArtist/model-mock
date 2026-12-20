@@ -117,7 +117,9 @@ export function useProductBySlug(slug: string | undefined) {
     queryFn: async () => {
       if (!slug) throw new Error('No slug');
       const res = await api.get(`/products/by-slug/${slug}`);
-      return productWithVariantsResponseSchema.parse(res.data).product;
+      // Return the same shape as `useProduct` in products.ts — { product }
+      // so the shared cache key ['products', 'by-slug', slug] is consistent.
+      return productWithVariantsResponseSchema.parse(res.data);
     },
     enabled: !!slug,
   });

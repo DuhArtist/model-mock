@@ -1,9 +1,14 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useArtworkBySlug } from '@/lib/queries/artworks';
 import { Container } from '@/components/layout/Container';
 import { HueBar } from '@/components/layout/HueBar';
 import { RichTextView } from '@/components/ui/RichTextView';
 import { MiniStore } from '@/components/art/MiniStore';
+import { cloudinaryGrid } from '@/lib/cloudinary';
+import { HorizontalStrip } from '@/components/home/HorizontalStrip';
+import { FadeInImage } from '@/components/ui/FadeInImage';
+
 
 /** Heuristic: does this string contain HTML tags? */
 function looksLikeHtml(s: string): boolean {
@@ -15,6 +20,7 @@ const DEFAULT_HUE_BAR = '/images/hue-bars/default-bar.png';
 export default function ArtDetail() {
   const { slug } = useParams<{ slug: string }>();
   const { data: artwork, isLoading, error } = useArtworkBySlug(slug);
+  const [activeIndex, setActiveIndex] = useState(0);
 
   if (isLoading) {
     return (
@@ -50,8 +56,17 @@ export default function ArtDetail() {
   }
 
   // Q1=A: strictly the artwork's own hue bar; default when null.
-  // No random fallback on Art Detail — each artwork's bar is its own.
   const hueBarSrc = artwork.hueBarUrl ?? DEFAULT_HUE_BAR;
+
+  // Images — prefer imageUrls (multi-image), fall back to imageUrl
+  const images =
+    artwork.imageUrls && artwork.imageUrls.length > 0
+      ? artwork.imageUrls
+      : artwork.imageUrl
+        ? [artwork.imageUrl]
+        : [];
+  const safeIndex = Math.min(activeIndex, Math.max(0, images.length - 1));
+  const activeImage = images[safeIndex] ?? artwork.imageUrl;
 
   return (
     <Container size="default" className="py-12">
@@ -60,13 +75,41 @@ export default function ArtDetail() {
       </Link>
 
       <div className="grid grid-cols-1 gap-8 md:grid-cols-2 md:items-start">
-        {/* Image */}
-        <div className="overflow-hidden rounded-lg bg-muted">
-          <img
-            src={artwork.imageUrl}
-            alt={artwork.title}
-            className="h-auto"
-          />
+        {/* Image gallery */}
+        <div>
+          <div className="overflow-hidden rounded-lg bg-muted">
+            <FadeInImage
+              src={activeImage}
+              alt={artwork.title}
+              className="h-auto max-w-full"
+            />
+          </div>
+
+          {images.length > 1 && (
+            <div className="mt-3 flex gap-2 overflow-x-auto">
+              {images.map((url, index) => (
+                <button
+                  key={url}
+                  type="button"
+                  onClick={() => setActiveIndex(index)}
+                  aria-label={`View image ${index + 1}`}
+                  aria-pressed={index === safeIndex}
+                  className={`aspect-square w-16 shrink-0 overflow-hidden rounded bg-muted ring-1 transition-all ${
+                    index === safeIndex
+                      ? 'ring-foreground'
+                      : 'ring-transparent hover:ring-border'
+                  }`}
+                >
+                  <FadeInImage
+                    src={cloudinaryGrid(url)}
+                    alt=""
+                    loading="lazy"
+                    className="h-full w-full object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Info column */}
@@ -120,7 +163,7 @@ export default function ArtDetail() {
                   to={`/music/${artwork.audioCompanion.release.slug}`}
                   className="flex items-center gap-3 hover:opacity-80"
                 >
-                  <img
+                  <FadeInImage
                     src={artwork.audioCompanion.release.coverImage}
                     alt={artwork.audioCompanion.release.title}
                     className="h-16 w-16 rounded object-cover"
@@ -148,6 +191,43 @@ export default function ArtDetail() {
       {artwork.connectedProducts && artwork.connectedProducts.length > 0 && (
         <MiniStore products={artwork.connectedProducts} />
       )}
+
+      {/* Related Artworks */}
+{artwork.relatedArtworks && artwork.relatedArtworks.length > 0 && (
+  <section className="mt-16 border-t border-border pt-8">
+    <div className="mb-6 flex items-end justify-between gap-4">
+      <h2 className="type-h3">Related Artworks</h2>
+      <Link
+        to="/art"
+        className="type-caption-accent transition-colors hover:text-foreground"
+      >
+        View all art →
+      </Link>
+    </div>
+    <HorizontalStrip>
+      {artwork.relatedArtworks.map((a) => (
+        <Link
+          key={a.id}
+          to={`/art/${a.slug}`}
+          className="group block w-[260px]"
+        >
+          <div className="overflow-hidden bg-muted">
+            <FadeInImage
+              src={cloudinaryGrid(a.imageUrl)}
+              alt={a.title}
+              loading="lazy"
+              className="h-auto w-full rounded-xs"
+            />
+          </div>
+          <h3 className="type-h4">{a.title}</h3>
+          {a.medium && (
+            <p className="type-caption text-muted-foreground">{a.medium}</p>
+          )}
+        </Link>
+      ))}
+    </HorizontalStrip>
+  </section>
+)}
     </Container>
   );
 }

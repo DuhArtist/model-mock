@@ -19,8 +19,6 @@ const router = Router();
 
 /**
  * GET /api/artworks
- * Public: only available items. Admin: everything (can filter with ?available=false).
- * Query: page, limit, available, collectionId, collection (slug), search
  */
 router.get('/', optionalAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
@@ -38,7 +36,6 @@ router.get('/', optionalAuth, async (req: AuthenticatedRequest, res, next) => {
         : {}
       : { available: true };
 
-    // Resolve collection slug → id if provided (client sends slug).
     let resolvedCollectionId = q.collectionId;
     if (!resolvedCollectionId && q.collection) {
       const c = await prisma.collection.findUnique({
@@ -97,8 +94,7 @@ router.get('/', optionalAuth, async (req: AuthenticatedRequest, res, next) => {
 
 /**
  * GET /api/artworks/by-slug/:slug
- * Public — used by /art/:slug detail page.
- * Includes the audio companion (with its parent release) and connected products.
+ * Includes audio companion, connected products, related artworks (bi-directional).
  */
 router.get('/by-slug/:slug', optionalAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
@@ -135,6 +131,23 @@ router.get('/by-slug/:slug', optionalAuth, async (req: AuthenticatedRequest, res
             gumroadUrl: true,
           },
         },
+        relatedTo: {
+          orderBy: { sortOrder: 'asc' },
+          include: {
+            target: {
+              select: {
+                id: true,
+                title: true,
+                slug: true,
+                imageUrl: true,
+                imageUrls: true,
+                medium: true,
+                year: true,
+                available: true,
+              },
+            },
+          },
+        },
         soundsLike: {
           select: {
             id: true,
@@ -155,7 +168,22 @@ router.get('/by-slug/:slug', optionalAuth, async (req: AuthenticatedRequest, res
       res.status(404).json({ error: 'Artwork not found' });
       return;
     }
-    res.json({ artwork });
+
+    // Bi-directional related artworks — writes are symmetric, so relatedTo
+    // already includes both directions for the current artwork. The related
+    // targets may be unavailable (the related row persists even if target
+    // is toggled unavailable) — filter those for public.
+    const relatedArtworks = artwork.relatedTo
+      .map((r) => r.target)
+      .filter((t) => isAdmin(req) || t.available)
+      .map(({ available: _a, ...rest }) => rest);
+
+    res.json({
+      artwork: {
+        ...artwork,
+        relatedArtworks,
+      },
+    });
   } catch (err) {
     next(err);
   }
@@ -163,7 +191,7 @@ router.get('/by-slug/:slug', optionalAuth, async (req: AuthenticatedRequest, res
 
 /**
  * GET /api/artworks/:id
- * Admin editing needs the full relations. Anonymous: 404 if unavailable.
+ * Admin editing — relatedArtworkIds ordered by sortOrder.
  */
 router.get('/:id', optionalAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
@@ -171,6 +199,10 @@ router.get('/:id', optionalAuth, async (req: AuthenticatedRequest, res, next) =>
       where: { id: req.params.id },
       include: {
         connectedProducts: { select: { id: true } },
+        relatedTo: {
+          orderBy: { sortOrder: 'asc' },
+          select: { targetId: true },
+        },
       },
     });
     if (!artwork) {
@@ -181,7 +213,12 @@ router.get('/:id', optionalAuth, async (req: AuthenticatedRequest, res, next) =>
       res.status(404).json({ error: 'Artwork not found' });
       return;
     }
-    res.json({ artwork });
+    res.json({
+      artwork: {
+        ...artwork,
+        relatedArtworkIds: artwork.relatedTo.map((r) => r.targetId),
+      },
+    });
   } catch (err) {
     next(err);
   }
@@ -189,15 +226,6 @@ router.get('/:id', optionalAuth, async (req: AuthenticatedRequest, res, next) =>
 
 /**
  * POST /api/artworks  (admin)
- *
- * Sort order semantics:
- *   - New artwork always becomes #1 in its collection.
- *   - All existing artworks in the same collection shift down by 1.
- *   - If no collection, artwork is #1 in the uncollected group.
- *   - All in a transaction so partial failure can't corrupt order.
- *
- * Note: `sortOrder` in the request body is IGNORED on create — the server
- * computes it. (Passing it is harmless but has no effect.)
  */
 router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
   try {
@@ -208,7 +236,6 @@ router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
     }
     const data = parsed.data;
 
-    // Validate relations
     if (data.audioCompanionId) {
       const track = await prisma.track.findUnique({
         where: { id: data.audioCompanionId },
@@ -239,13 +266,28 @@ router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
         return;
       }
     }
+    if (data.relatedArtworkIds && data.relatedArtworkIds.length > 0) {
+      const found = await prisma.artwork.findMany({
+        where: { id: { in: data.relatedArtworkIds } },
+        select: { id: true },
+      });
+      if (found.length !== data.relatedArtworkIds.length) {
+        res.status(400).json({ error: 'One or more relatedArtworkIds do not exist' });
+        return;
+      }
+    }
+
+    const imageUrls =
+      data.imageUrls && data.imageUrls.length > 0
+        ? data.imageUrls
+        : data.imageUrl
+          ? [data.imageUrl]
+          : [];
 
     const artwork = await prisma.$transaction(async (tx) => {
-      // Prepend: shift everything in the same collection down by 1.
       await tx.artwork.updateMany({
         where: {
           collectionId: data.collectionId ?? null,
-          // only shift rows that have a real sortOrder (>= 1)
           sortOrder: { gte: 1 },
         },
         data: { sortOrder: { increment: 1 } },
@@ -257,6 +299,7 @@ router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
           slug: data.slug,
           description: data.description ?? null,
           imageUrl: data.imageUrl,
+          imageUrls,
           cloudinaryPublicId: data.cloudinaryPublicId ?? null,
           dimensions: data.dimensions ?? null,
           medium: data.medium ?? null,
@@ -266,7 +309,7 @@ router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
           sortOrder: 1,
           collectionId: data.collectionId ?? null,
           audioCompanionId: data.audioCompanionId ?? null,
-          soundsLikeId: data.soundsLikeId ?? null, // deprecated but preserved
+          soundsLikeId: data.soundsLikeId ?? null,
           muse: data.muse ?? null,
           wordSpoken: data.wordSpoken ?? null,
           hueBarUrl: data.hueBarUrl ?? null,
@@ -281,7 +324,38 @@ router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
       });
     });
 
-    res.status(201).json({ artwork });
+    // Bi-directional related artworks — create both directions after the
+    // main row is created (needs the new artwork id).
+    if (data.relatedArtworkIds && data.relatedArtworkIds.length > 0) {
+      await prisma.$transaction(async (tx) => {
+        // Forward (this artwork → related)
+        await tx.artworkRelated.createMany({
+          data: data.relatedArtworkIds!.map((targetId, index) => ({
+            sourceId: artwork.id,
+            targetId,
+            sortOrder: index,
+          })),
+        });
+        // Reverse (related → this artwork) — append to each target's list
+        for (const targetId of data.relatedArtworkIds!) {
+          const max = await tx.artworkRelated.aggregate({
+            where: { sourceId: targetId },
+            _max: { sortOrder: true },
+          });
+          const nextOrder = (max._max.sortOrder ?? -1) + 1;
+          await tx.artworkRelated.create({
+            data: { sourceId: targetId, targetId: artwork.id, sortOrder: nextOrder },
+          });
+        }
+      });
+    }
+
+    res.status(201).json({
+      artwork: {
+        ...artwork,
+        relatedArtworkIds: data.relatedArtworkIds ?? [],
+      },
+    });
   } catch (err) {
     next(err);
   }
@@ -289,12 +363,6 @@ router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
 
 /**
  * PATCH /api/artworks/:id  (admin)
- *
- * Sort order semantics:
- *   - If collectionId UNCHANGED, sortOrder is not touched.
- *   - If collectionId CHANGED, close the gap in the old collection and
- *     prepend to the new collection (new artwork becomes #1 there).
- *   - All in a transaction.
  */
 router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
   try {
@@ -304,6 +372,12 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
       return;
     }
     const data = parsed.data;
+
+    const artworkId = req.params.id;
+    if (!artworkId) {
+      res.status(400).json({ error: 'Missing artwork id' });
+      return;
+    }
 
     if (data.audioCompanionId) {
       const track = await prisma.track.findUnique({
@@ -335,21 +409,29 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
         return;
       }
     }
+    if (data.relatedArtworkIds && data.relatedArtworkIds.length > 0) {
+      const found = await prisma.artwork.findMany({
+        where: { id: { in: data.relatedArtworkIds } },
+        select: { id: true },
+      });
+      if (found.length !== data.relatedArtworkIds.length) {
+        res.status(400).json({ error: 'One or more relatedArtworkIds do not exist' });
+        return;
+      }
+    }
 
-    const existing = await prisma.artwork.findUnique({ where: { id: req.params.id } });
+    const existing = await prisma.artwork.findUnique({ where: { id: artworkId } });
     if (!existing) {
       res.status(404).json({ error: 'Artwork not found' });
       return;
     }
 
-    // Detect collection change → triggers reorder dance
     const collectionChanged =
       data.collectionId !== undefined &&
       data.collectionId !== existing.collectionId;
 
     const artwork = await prisma.$transaction(async (tx) => {
       if (collectionChanged) {
-        // 1. Close the gap in the OLD collection
         if (existing.collectionId !== null || existing.sortOrder > 0) {
           await tx.artwork.updateMany({
             where: {
@@ -360,25 +442,24 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
           });
         }
 
-        // 2. Shift the NEW collection down to make room for #1
         await tx.artwork.updateMany({
           where: {
             collectionId: data.collectionId ?? null,
             sortOrder: { gte: 1 },
-            id: { not: req.params.id }, // don't shift the row we're moving
+            id: { not: artworkId },
           },
           data: { sortOrder: { increment: 1 } },
         });
       }
 
-      // 3. Update the row itself
       return tx.artwork.update({
-        where: { id: req.params.id },
+        where: { id: artworkId },
         data: {
           title: data.title,
           slug: data.slug,
           description: data.description,
           imageUrl: data.imageUrl,
+          imageUrls: data.imageUrls,
           cloudinaryPublicId: data.cloudinaryPublicId,
           dimensions: data.dimensions,
           medium: data.medium,
@@ -406,7 +487,53 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
       });
     });
 
-    res.json({ artwork });
+    // Bi-directional related artworks replacement
+    if (data.relatedArtworkIds !== undefined) {
+      const relatedIds = data.relatedArtworkIds;
+      await prisma.$transaction(async (tx) => {
+        // Remove all existing forward + reverse rows for this artwork
+        await tx.artworkRelated.deleteMany({
+          where: {
+            OR: [
+              { sourceId: artworkId },
+              { targetId: artworkId },
+            ],
+          },
+        });
+        // Recreate forward rows
+        if (relatedIds.length > 0) {
+          await tx.artworkRelated.createMany({
+            data: relatedIds.map((targetId, index) => ({
+              sourceId: artworkId,
+              targetId,
+              sortOrder: index,
+            })),
+          });
+          // Recreate reverse rows
+          for (const targetId of relatedIds) {
+            const max = await tx.artworkRelated.aggregate({
+              where: { sourceId: targetId },
+              _max: { sortOrder: true },
+            });
+            const nextOrder = (max._max.sortOrder ?? -1) + 1;
+            await tx.artworkRelated.create({
+              data: {
+                sourceId: targetId,
+                targetId: artworkId,
+                sortOrder: nextOrder,
+              },
+            });
+          }
+        }
+      });
+    }
+
+    res.json({
+      artwork: {
+        ...artwork,
+        relatedArtworkIds: data.relatedArtworkIds,
+      },
+    });
   } catch (err) {
     next(err);
   }
@@ -414,9 +541,6 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
 
 /**
  * POST /api/artworks/reorder  (admin)
- * Batch reorder. Body: { ids: string[] } — array order becomes sortOrder 1..N.
- * Only rows in the array are touched; others keep their current sortOrder.
- * All in a transaction.
  */
 router.post('/reorder', requireAuth, requireAdmin, async (req, res, next) => {
   try {
@@ -427,7 +551,6 @@ router.post('/reorder', requireAuth, requireAdmin, async (req, res, next) => {
     }
     const { ids } = parsed.data;
 
-    // Verify every id exists
     const found = await prisma.artwork.findMany({
       where: { id: { in: ids } },
       select: { id: true },
@@ -454,7 +577,6 @@ router.post('/reorder', requireAuth, requireAdmin, async (req, res, next) => {
 
 /**
  * DELETE /api/artworks/:id  (admin)
- * Close the sortOrder gap in the same collection.
  */
 router.delete('/:id', requireAuth, requireAdmin, async (req, res, next) => {
   try {
@@ -466,8 +588,6 @@ router.delete('/:id', requireAuth, requireAdmin, async (req, res, next) => {
 
     await prisma.$transaction(async (tx) => {
       await tx.artwork.delete({ where: { id: req.params.id } });
-
-      // Close the gap
       await tx.artwork.updateMany({
         where: {
           collectionId: existing.collectionId,

@@ -9,8 +9,6 @@ export const productCategorySchema = z.enum([
 ]);
 export type ProductCategory = z.infer<typeof productCategorySchema>;
 
-// TipTap HTML — server-side sanity check to reject obvious XSS payloads.
-// Full sanitization happens at render time (DOMPurify).
 const htmlStringSchema = z
   .string()
   .refine((v) => !/<script\b/i.test(v), 'HTML must not contain <script> tags');
@@ -19,10 +17,6 @@ const htmlStringSchema = z
 // Product
 // ============================================================
 
-/**
- * Slim related-product shape returned in `relatedTo` on the by-slug response.
- * Only the fields the Related Products grid needs — no variants, no description.
- */
 export const relatedProductSchema = z.object({
   id: z.string(),
   name: z.string().optional(),
@@ -36,19 +30,24 @@ export const productSchema = z.object({
   id: z.string(),
   name: z.string(),
   slug: z.string(),
-  description: z.string().nullable(), // HTML
+  description: z.string().nullable(),
   category: productCategorySchema,
   basePrice: z.number().int().nonnegative(),
   images: z.array(z.string().url()),
   active: z.boolean(),
-  sortOrder: z.number().int().min(1), // 1 = latest
+  sortOrder: z.number().int().min(1),
 
-  // Phase Polish additions
   isFeatured: z.boolean(),
   digitalFiles: z.array(z.string().url()),
   inventoryCount: z.number().int().nonnegative().nullable(),
   etsyUrl: z.string().url().nullable(),
   gumroadUrl: z.string().url().nullable(),
+
+  // Sale pricing (Phase E1)
+  salePriceCents: z.number().int().nonnegative().nullable(),
+  salePercent: z.number().int().min(1).max(99).nullable(),
+  saleStartAt: z.string().datetime().nullable(),
+  saleEndAt: z.string().datetime().nullable(),
 
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
@@ -84,18 +83,10 @@ export type ProductVariantUpdate = z.infer<typeof productVariantUpdateSchema>;
 
 export const productWithVariantsSchema = productSchema.extend({
   variants: z.array(productVariantSchema),
-  /**
-   * Related products — populated by GET /products/by-slug/:slug.
-   * `relatedTo` is the products THIS product points at (Prisma self-relation).
-   * Optional because list/admin endpoints don't include it.
-   */
   relatedTo: z.array(relatedProductSchema).optional(),
 });
 export type ProductWithVariants = z.infer<typeof productWithVariantsSchema>;
 
-// Shape returned by GET /api/products/by-slug/:slug — includes related products.
-// (Legacy alias — the by-slug response uses `relatedTo`, which is now on
-// productWithVariantsSchema. Kept for any consumer still using this name.)
 export const productWithRelationsSchema = productWithVariantsSchema.extend({
   relatedProducts: z
     .array(
@@ -111,7 +102,53 @@ export const productWithRelationsSchema = productWithVariantsSchema.extend({
 });
 export type ProductWithRelations = z.infer<typeof productWithRelationsSchema>;
 
-export const productCreateSchema = z.object({
+const saleFieldsRefine = (data: {
+  basePrice?: number;
+  salePriceCents?: number | null;
+  salePercent?: number | null;
+  saleStartAt?: string | null;
+  saleEndAt?: string | null;
+}, ctx: z.RefinementCtx) => {
+  const hasPrice = data.salePriceCents != null;
+  const hasPercent = data.salePercent != null;
+  const hasAnySale = hasPrice || hasPercent;
+  const hasBothDates = data.saleStartAt != null && data.saleEndAt != null;
+
+  if (hasAnySale && !hasBothDates) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Sale requires both saleStartAt and saleEndAt',
+      path: ['saleStartAt'],
+    });
+  }
+  if (data.saleStartAt && data.saleEndAt) {
+    if (new Date(data.saleEndAt) <= new Date(data.saleStartAt)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'saleEndAt must be after saleStartAt',
+        path: ['saleEndAt'],
+      });
+    }
+  }
+  if (hasPrice && data.salePriceCents != null && data.basePrice != null) {
+    if (data.salePriceCents >= data.basePrice) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'salePriceCents must be less than basePrice',
+        path: ['salePriceCents'],
+      });
+    }
+  }
+  if (!hasAnySale && (data.saleStartAt || data.saleEndAt)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Sale dates set without a sale price or percent',
+      path: ['salePriceCents'],
+    });
+  }
+};
+
+const productBaseFields = z.object({
   name: z.string().min(1),
   slug: z
     .string()
@@ -122,9 +159,8 @@ export const productCreateSchema = z.object({
   basePrice: z.number().int().nonnegative(),
   images: z.array(z.string().url()).default([]),
   active: z.boolean().default(true),
-  sortOrder: z.number().int().optional(), // server computes on create
+  sortOrder: z.number().int().optional(),
 
-  // Phase Polish additions
   isFeatured: z.boolean().default(false),
   digitalFiles: z.array(z.string().url()).default([]),
   inventoryCount: z.number().int().nonnegative().nullable().optional(),
@@ -132,22 +168,31 @@ export const productCreateSchema = z.object({
   gumroadUrl: z.string().url().nullable().optional(),
   relatedProductIds: z.array(z.string()).optional(),
 
-  // Variants — only meaningful for APPAREL / CANVAS / NOVELTY.
-  // Ignored by the server for DIGITAL (uses digitalFiles) and PRINT (uses inventoryCount).
+  // Sale pricing
+  salePriceCents: z.number().int().nonnegative().nullable().optional(),
+  salePercent: z.number().int().min(1).max(99).nullable().optional(),
+  saleStartAt: z.string().datetime().nullable().optional(),
+  saleEndAt: z.string().datetime().nullable().optional(),
+
   variants: z.array(productVariantCreateSchema).default([]),
 });
+
+export const productCreateSchema = productBaseFields.superRefine(saleFieldsRefine);
 export type ProductCreate = z.infer<typeof productCreateSchema>;
 
-// Variants are managed through their own endpoints (see CONVENTIONS: tracks pattern).
-export const productUpdateSchema = productCreateSchema
+// Build the update schema from the BASE object (before superRefine) so
+// .omit / .partial still exist on ZodObject.
+export const productUpdateSchema = productBaseFields
   .omit({ variants: true })
-  .partial();
+  .partial()
+  .superRefine(saleFieldsRefine);
 export type ProductUpdate = z.infer<typeof productUpdateSchema>;
 
 export const productListQuerySchema = z.object({
   category: productCategorySchema.optional(),
+  collection: z.string().optional(), // artwork collection slug
   active: z.coerce.boolean().optional(),
-  featured: z.coerce.boolean().optional(), // ?featured=true
+  featured: z.coerce.boolean().optional(),
   search: z.string().optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -161,6 +206,70 @@ export const productListResponseSchema = z.object({
   limit: z.number().int(),
 });
 export type ProductListResponse = z.infer<typeof productListResponseSchema>;
+
+// ============================================================
+// Sale price helpers (shared)
+// ============================================================
+
+/**
+ * Compute the effective sale price for a product at a given time.
+ * Returns the sale price in cents if a sale is active, or null if not.
+ *
+ * Precedence: salePriceCents (absolute) > salePercent (computed).
+ * A sale is active when saleStartAt <= now <= saleEndAt AND a price/percent is set.
+ */
+export function computeSalePriceCents(
+  product: {
+    basePrice: number;
+    salePriceCents: number | null;
+    salePercent: number | null;
+    saleStartAt: Date | string | null;
+    saleEndAt: Date | string | null;
+  },
+  now: Date = new Date(),
+): number | null {
+  if (!product.saleStartAt || !product.saleEndAt) return null;
+  const start =
+    typeof product.saleStartAt === 'string'
+      ? new Date(product.saleStartAt)
+      : product.saleStartAt;
+  const end =
+    typeof product.saleEndAt === 'string'
+      ? new Date(product.saleEndAt)
+      : product.saleEndAt;
+  if (now < start || now > end) return null;
+
+  if (
+    product.salePriceCents != null &&
+    product.salePriceCents < product.basePrice
+  ) {
+    return product.salePriceCents;
+  }
+  if (
+    product.salePercent != null &&
+    product.salePercent >= 1 &&
+    product.salePercent <= 99
+  ) {
+    return Math.round(product.basePrice * (1 - product.salePercent / 100));
+  }
+  return null;
+}
+
+/**
+ * Whether a sale is currently active for the given product.
+ */
+export function isSaleActive(
+  product: {
+    basePrice: number;
+    salePriceCents: number | null;
+    salePercent: number | null;
+    saleStartAt: Date | string | null;
+    saleEndAt: Date | string | null;
+  },
+  now: Date = new Date(),
+): boolean {
+  return computeSalePriceCents(product, now) !== null;
+}
 
 // ============================================================
 // Orders
@@ -190,10 +299,9 @@ export const orderItemSchema = z.object({
   quantity: z.number().int().positive(),
   priceAtPurchase: z.number().int().nonnegative(),
   orderId: z.string(),
-  variantId: z.string().nullable(), // nullable — product/variant may be deleted
+  variantId: z.string().nullable(),
   productId: z.string().nullable(),
 
-  // Phase Polish: snapshot preserves history even after product deletion
   productSnapshot: z.object({
     name: z.string(),
     image: z.string().nullable(),
@@ -228,7 +336,6 @@ export const orderSchema = z.object({
 export type Order = z.infer<typeof orderSchema>;
 
 export const orderItemDetailedSchema = orderItemSchema.extend({
-  // product/variant may be null now (deleted product)
   product: z
     .object({
       id: z.string(),
@@ -279,11 +386,6 @@ export type OrderUpdate = z.infer<typeof orderUpdateSchema>;
 // Order status transitions
 // ============================================================
 
-/**
- * Strict transition map. PENDING is retired — kept in the enum for historical
- * compatibility but never a transition target and never a valid "from" state.
- * CANCELLED and REFUNDED are terminal.
- */
 const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, ReadonlySet<OrderStatus>> = {
   PENDING: new Set(),
   PAID: new Set(['FULFILLED', 'CANCELLED', 'REFUNDED']),
@@ -292,7 +394,6 @@ const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, ReadonlySet<OrderStatus>> = 
   REFUNDED: new Set(),
 };
 
-/** Admin-facing set of valid next statuses given a current status. */
 export function nextOrderStatuses(current: OrderStatus): ReadonlySet<OrderStatus> {
   return ORDER_STATUS_TRANSITIONS[current];
 }

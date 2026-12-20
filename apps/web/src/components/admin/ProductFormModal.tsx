@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { useProduct } from '@/lib/queries/products';
 import {
   productCategorySchema,
+  computeSalePriceCents,
   type ProductWithVariants,
   type ProductVariant,
   type ProductCategory,
@@ -24,26 +25,79 @@ const inputClass =
 
 const USES_VARIANTS: ProductCategory[] = ['APPAREL', 'CANVAS', 'NOVELTY'];
 
-const formSchema = z.object({
-  name: z.string().min(1, 'Name is required'),
-  slug: z
-    .string()
-    .min(1)
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be kebab-case'),
-  description: z.string().nullable().optional(),
-  category: productCategorySchema,
-  basePriceDollars: z
-    .string()
-    .min(1, 'Price is required')
-    .refine((v) => !isNaN(Number(v)) && Number(v) >= 0, 'Price must be >= 0'),
-  images: z.array(z.string()),
-  active: z.boolean(),
-  isFeatured: z.boolean(),
-  digitalFiles: z.array(z.string()),
-  inventoryCount: z.number().int().nonnegative().nullable().optional(),
-  etsyUrl: z.string().url().nullable().optional().or(z.literal('')),
-  gumroadUrl: z.string().url().nullable().optional().or(z.literal('')),
-});
+const formSchema = z
+  .object({
+    name: z.string().min(1, 'Name is required'),
+    slug: z
+      .string()
+      .min(1)
+      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be kebab-case'),
+    description: z.string().nullable().optional(),
+    category: productCategorySchema,
+    basePriceDollars: z
+      .string()
+      .min(1, 'Price is required')
+      .refine((v) => !isNaN(Number(v)) && Number(v) >= 0, 'Price must be >= 0'),
+    images: z.array(z.string()),
+    active: z.boolean(),
+    isFeatured: z.boolean(),
+    digitalFiles: z.array(z.string()),
+    inventoryCount: z.number().int().nonnegative().nullable().optional(),
+    etsyUrl: z.string().url().nullable().optional().or(z.literal('')),
+    gumroadUrl: z.string().url().nullable().optional().or(z.literal('')),
+
+    // Sale pricing
+    onSale: z.boolean(),
+    saleMode: z.enum(['price', 'percent']),
+    salePriceDollars: z.string(),
+    salePercent: z.string(),
+    saleStartAt: z.string(),
+    saleEndAt: z.string(),
+  })
+  .superRefine((v, ctx) => {
+    if (!v.onSale) return;
+    const baseCents = Math.round(Number(v.basePriceDollars || '0') * 100);
+
+    if (v.saleMode === 'price') {
+      const sp = Number(v.salePriceDollars);
+      if (!v.salePriceDollars || isNaN(sp) || sp <= 0) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Sale price is required and must be > 0',
+          path: ['salePriceDollars'],
+        });
+      } else if (Math.round(sp * 100) >= baseCents) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Sale price must be less than base price',
+          path: ['salePriceDollars'],
+        });
+      }
+    } else {
+      const p = Number(v.salePercent);
+      if (!v.salePercent || isNaN(p) || p < 1 || p > 99) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Percent must be 1–99',
+          path: ['salePercent'],
+        });
+      }
+    }
+
+    if (!v.saleStartAt) {
+      ctx.addIssue({ code: 'custom', message: 'Start date required', path: ['saleStartAt'] });
+    }
+    if (!v.saleEndAt) {
+      ctx.addIssue({ code: 'custom', message: 'End date required', path: ['saleEndAt'] });
+    }
+    if (v.saleStartAt && v.saleEndAt && new Date(v.saleEndAt) <= new Date(v.saleStartAt)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'End must be after start',
+        path: ['saleEndAt'],
+      });
+    }
+  });
 
 type FormValues = z.infer<typeof formSchema>;
 
@@ -74,6 +128,25 @@ function variantToDraft(v: ProductVariant): VariantDraft {
   };
 }
 
+/** Convert an ISO datetime to YYYY-MM-DD for <input type="date">. */
+function isoToDateInput(iso: string | null): string {
+  if (!iso) return '';
+  return iso.slice(0, 10);
+}
+
+/** Convert a YYYY-MM-DD date input to ISO datetime (start of day UTC). */
+function dateInputToIso(d: string): string | null {
+  if (!d) return null;
+  // Treat as midnight UTC so the sale is active all day.
+  return new Date(`${d}T00:00:00.000Z`).toISOString();
+}
+
+/** For sale end date — end of day (23:59:59) so the sale covers the whole end date. */
+function dateInputToIsoEnd(d: string): string | null {
+  if (!d) return null;
+  return new Date(`${d}T23:59:59.999Z`).toISOString();
+}
+
 function formDefaults(p: ProductWithVariants | null): FormValues {
   if (!p) {
     return {
@@ -89,8 +162,16 @@ function formDefaults(p: ProductWithVariants | null): FormValues {
       inventoryCount: null,
       etsyUrl: '',
       gumroadUrl: '',
+      onSale: false,
+      saleMode: 'price',
+      salePriceDollars: '',
+      salePercent: '',
+      saleStartAt: '',
+      saleEndAt: '',
     };
   }
+  const hasSale = p.salePriceCents != null || p.salePercent != null;
+  const saleMode: 'price' | 'percent' = p.salePriceCents != null ? 'price' : 'percent';
   return {
     name: p.name,
     slug: p.slug,
@@ -104,20 +185,19 @@ function formDefaults(p: ProductWithVariants | null): FormValues {
     inventoryCount: p.inventoryCount ?? null,
     etsyUrl: p.etsyUrl ?? '',
     gumroadUrl: p.gumroadUrl ?? '',
+    onSale: hasSale,
+    saleMode,
+    salePriceDollars:
+      p.salePriceCents != null ? (p.salePriceCents / 100).toFixed(2) : '',
+    salePercent: p.salePercent != null ? String(p.salePercent) : '',
+    saleStartAt: isoToDateInput(p.saleStartAt),
+    saleEndAt: isoToDateInput(p.saleEndAt),
   };
 }
 
 const DIGITAL_INVENTORY = 999999;
 const PRINT_DEFAULT_SKU_SUFFIX = '-default';
 
-/**
- * For PRINT and DIGITAL products (which have no real variants), create or
- * update a single synthetic "default" variant so the checkout pipeline
- * (which keys on variantId) works unchanged.
- *
- * - DIGITAL: inventory is a large sentinel — effectively never out of stock
- * - PRINT: inventory mirrors Product.inventoryCount
- */
 async function ensureDefaultVariant(
   productId: string,
   category: ProductCategory,
@@ -134,7 +214,6 @@ async function ensureDefaultVariant(
     category === 'DIGITAL' ? DIGITAL_INVENTORY : inventoryCount ?? 0;
 
   if (existingDefault) {
-    // Sync inventory on PRINT; DIGITAL never changes.
     if (category === 'PRINT' && existingDefault.inventory !== inventory) {
       await api.patch(`/products/${productId}/variants/${existingDefault.id}`, {
         inventory,
@@ -147,7 +226,7 @@ async function ensureDefaultVariant(
     sku: `${productId}${PRINT_DEFAULT_SKU_SUFFIX}`,
     size: null,
     color: null,
-    price: null, // inherits basePrice
+    price: null,
     inventory,
     active: true,
   });
@@ -159,9 +238,6 @@ export function ProductFormModal({ product, onClose }: Props) {
   const update = useUpdateProduct(product?.id ?? '');
   const upload = useUploadFile();
 
-  // Fetch the full product (with relatedTo) for editing — the list row
-  // passed in from AdminProducts doesn't include relatedTo, so the
-  // RelatedProductsPicker would otherwise start with nothing checked.
   const { data: fullProductData } = useProduct(product?.slug);
   const fullProduct = fullProductData?.product ?? product;
 
@@ -177,6 +253,32 @@ export function ProductFormModal({ product, onClose }: Props) {
 
   const category = form.watch('category');
   const usesVariants = USES_VARIANTS.includes(category);
+  const onSale = form.watch('onSale');
+  const saleMode = form.watch('saleMode');
+  const basePriceDollars = form.watch('basePriceDollars');
+  const salePriceDollars = form.watch('salePriceDollars');
+  const salePercent = form.watch('salePercent');
+
+  // Sale price preview
+  const salePreview = useMemo(() => {
+    const baseCents = Math.round(Number(basePriceDollars || '0') * 100);
+    if (!onSale || baseCents <= 0) return null;
+    let saleCents: number | null = null;
+    if (saleMode === 'price') {
+      const sp = Number(salePriceDollars);
+      if (sp > 0 && Math.round(sp * 100) < baseCents) {
+        saleCents = Math.round(sp * 100);
+      }
+    } else {
+      const p = Number(salePercent);
+      if (p >= 1 && p <= 99) {
+        saleCents = Math.round(baseCents * (1 - p / 100));
+      }
+    }
+    if (saleCents == null) return null;
+    const pctOff = Math.round(((baseCents - saleCents) / baseCents) * 100);
+    return { baseCents, saleCents, pctOff };
+  }, [onSale, saleMode, basePriceDollars, salePriceDollars, salePercent]);
 
   useEffect(() => {
     const source = fullProduct ?? product;
@@ -261,6 +363,21 @@ export function ProductFormModal({ product, onClose }: Props) {
     try {
       const basePriceCents = Math.round(Number(values.basePriceDollars) * 100);
 
+      // Sale pricing — nulls when off
+      let salePriceCents: number | null = null;
+      let salePercent: number | null = null;
+      let saleStartAt: string | null = null;
+      let saleEndAt: string | null = null;
+      if (values.onSale) {
+        if (values.saleMode === 'price') {
+          salePriceCents = Math.round(Number(values.salePriceDollars) * 100);
+        } else {
+          salePercent = Number(values.salePercent);
+        }
+        saleStartAt = dateInputToIso(values.saleStartAt);
+        saleEndAt = dateInputToIsoEnd(values.saleEndAt);
+      }
+
       const scalarPayload = {
         name: values.name,
         slug: values.slug,
@@ -275,6 +392,10 @@ export function ProductFormModal({ product, onClose }: Props) {
         etsyUrl: values.etsyUrl || null,
         gumroadUrl: values.gumroadUrl || null,
         relatedProductIds,
+        salePriceCents,
+        salePercent,
+        saleStartAt,
+        saleEndAt,
       };
 
       const variantPayloads = usesVariants
@@ -293,7 +414,6 @@ export function ProductFormModal({ product, onClose }: Props) {
           ...scalarPayload,
           variants: variantPayloads,
         });
-        // Ensure a default variant exists for PRINT / DIGITAL so checkout works.
         await ensureDefaultVariant(
           created.id,
           created.category,
@@ -329,8 +449,6 @@ export function ProductFormModal({ product, onClose }: Props) {
           }
         }
       } else {
-        // PRINT / DIGITAL — ensure the default variant exists and (for PRINT)
-        // its inventory mirrors inventoryCount.
         await ensureDefaultVariant(
           productId,
           updated.category,
@@ -437,6 +555,124 @@ export function ProductFormModal({ product, onClose }: Props) {
                 />
               </div>
             )}
+
+            {/* ─── Sale pricing ─────────────────────────────── */}
+            <div className="col-span-2 rounded-md border border-border bg-muted/30 p-4">
+              <label className="flex items-center gap-2 type-caption mb-3">
+                <input
+                  type="checkbox"
+                  {...form.register('onSale')}
+                  className="h-4 w-4"
+                />
+                On sale
+              </label>
+
+              {onSale && (
+                <div className="space-y-3">
+                  <div className="flex gap-2">
+                    <label className="flex items-center gap-2 type-caption">
+                      <input
+                        type="radio"
+                        value="price"
+                        {...form.register('saleMode')}
+                        className="h-4 w-4"
+                      />
+                      Fixed sale price
+                    </label>
+                    <label className="flex items-center gap-2 type-caption">
+                      <input
+                        type="radio"
+                        value="percent"
+                        {...form.register('saleMode')}
+                        className="h-4 w-4"
+                      />
+                      Percentage off
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    {saleMode === 'price' ? (
+                      <div>
+                        <label className="type-caption-sm mb-1 block">
+                          Sale price (USD)
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          {...form.register('salePriceDollars')}
+                          className={inputClass}
+                          placeholder="0.00"
+                        />
+                        {form.formState.errors.salePriceDollars && (
+                          <p className="type-caption-sm mt-1 text-destructive">
+                            {form.formState.errors.salePriceDollars.message}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="type-caption-sm mb-1 block">
+                          Percent off (1–99)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={99}
+                          {...form.register('salePercent')}
+                          className={inputClass}
+                          placeholder="20"
+                        />
+                        {form.formState.errors.salePercent && (
+                          <p className="type-caption-sm mt-1 text-destructive">
+                            {form.formState.errors.salePercent.message}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="col-span-2 grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="type-caption-sm mb-1 block">Starts</label>
+                        <input
+                          type="date"
+                          {...form.register('saleStartAt')}
+                          className={inputClass}
+                        />
+                        {form.formState.errors.saleStartAt && (
+                          <p className="type-caption-sm mt-1 text-destructive">
+                            {form.formState.errors.saleStartAt.message}
+                          </p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="type-caption-sm mb-1 block">Ends</label>
+                        <input
+                          type="date"
+                          {...form.register('saleEndAt')}
+                          className={inputClass}
+                        />
+                        {form.formState.errors.saleEndAt && (
+                          <p className="type-caption-sm mt-1 text-destructive">
+                            {form.formState.errors.saleEndAt.message}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {salePreview && (
+                    <p className="type-caption-sm text-muted-foreground">
+                      Preview:{' '}
+                      <span className="line-through">
+                        ${(salePreview.baseCents / 100).toFixed(2)}
+                      </span>{' '}
+                      → <strong>${(salePreview.saleCents / 100).toFixed(2)}</strong>{' '}
+                      ({salePreview.pctOff}% off)
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
 
             <div className="col-span-2 flex flex-wrap gap-4">
               <label className="flex items-center gap-2 type-caption">

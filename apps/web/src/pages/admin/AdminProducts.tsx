@@ -9,6 +9,7 @@ import { useProducts } from '@/lib/queries/products';
 import { useDeleteProduct, useReorderProducts } from '@/lib/queries/products-admin';
 import { ProductFormModal } from '@/components/admin/ProductFormModal';
 import { DragSortableTable } from '@/components/admin/DragSortableTable';
+import { computeSalePriceCents } from '@duhartist/shared';
 import { cn } from '@/lib/utils';
 
 export default function AdminProducts() {
@@ -41,6 +42,17 @@ export default function AdminProducts() {
     setEditingProduct(p);
     setModalOpen(true);
   }
+
+  function isOnSale(p: ProductWithVariants): boolean {
+  return computeSalePriceCents(p) != null;
+}
+
+/** The percentage off — for display. */
+function salePctOff(p: ProductWithVariants): number {
+  const salePrice = computeSalePriceCents(p);
+  if (salePrice == null) return 0;
+  return Math.round(((p.basePrice - salePrice) / p.basePrice) * 100);
+}
 
   function closeModal() {
     setModalOpen(false);
@@ -176,9 +188,23 @@ export default function AdminProducts() {
                       Featured
                     </span>
                   )}
+                  {isOnSale(p) && (
+                    <span className="ml-2 rounded bg-destructive/10 px-1.5 py-0.5 type-caption-sm text-destructive">
+                      Sale −{salePctOff(p)}%
+                    </span>
+                    )}
                 </span>
                 <span className="type-body">{p.category}</span>
-                <span className="type-body">${(p.basePrice / 100).toFixed(2)}</span>
+                <span className="type-body">
+  {isOnSale(p) ? (
+    <>
+      <span className="line-through opacity-60">${(p.basePrice / 100).toFixed(2)}</span>{' '}
+      ${(computeSalePriceCents(p)! / 100).toFixed(2)}
+    </>
+  ) : (
+    <>${(p.basePrice / 100).toFixed(2)}</>
+  )}
+</span>
                 <span className="type-body">
                   {p.category === 'PRINT'
                     ? (p.inventoryCount ?? '—')

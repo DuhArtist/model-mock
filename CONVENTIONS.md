@@ -13,6 +13,8 @@ Paste this file at the start of any AI chat about this project.
 - Uploads: Cloudinary
 - Email: Resend
 - Payments: Stripe Checkout (hosted)
+- Rich text: TipTap (StarterKit + Link + Placeholder)
+- Drag-and-drop: dnd-kit (via `DragSortableTable`)
 - Icons: lucide-react
 - Fonts: DM Serif Display (display) + Archivo 300/400/500/700 (body), both via `@fontsource`
 - Deploy: Vercel (frontend) + Railway (backend + DB)
@@ -21,32 +23,46 @@ Paste this file at the start of any AI chat about this project.
 duhartist/
 apps/
   web/                   # React frontend
+    public/
+      images/
+        hue-bars/        # Per-artwork hue bar PNGs (served statically)
     src/
-      components/        # Reusable components
-        ui/              # shadcn primitives (don't edit)
-        layout/          # Navbar, Footer, Shell
+      components/
+        ui/              # shadcn primitives + RichTextEditor, RichTextView, sonner
+        layout/          # Navbar, Footer, Shell, PageHeader, HueBar, HueBarProvider
+        admin/           # Admin-specific pickers + forms + DragSortableTable
+        home/            # Home page strips + FilterButtons + HorizontalStrip
+        art/             # MasonryGrid, ArtTile, MiniStore, MiniProductCard
+        shop/            # ProductCard, CartDrawer
+        motion/          # PageFade, RevealImage, BadgeBump
+        primitives/      # ButtonLink, ExternalButtonLink
       pages/             # One file per route
       stores/            # Zustand stores (one per feature)
-      lib/               # api client, utils, query client
+      lib/               # api, utils, query-client, cloudinary, imagePriority,
+                         # hueBars, sanitize, collections, queries/*, hooks/*
       main.tsx
   api/                   # Express backend
-  prisma/
-   schema.prisma
-   seed.ts
-   migrations/
+    prisma/
+      schema.prisma
+      seed.ts
+      migrations/
+    scripts/             # one-off migration/backfill scripts
     src/
-      routes/            # One file per resource
-      middleware/        # auth.ts (requireAuth, requireAdmin)
-      lib/               # prisma.ts, auth.ts, alerts.ts, stripe.ts, email/
+      routes/            # One file per resource + hue-bars.ts
+      middleware/        # auth.ts, req-param.ts
+      lib/               # prisma.ts, auth.ts, alerts.ts, stripe.ts, cloudinary.ts,
+                         # hueBars.ts, email/
       generated/         # Prisma 7 client output (gitignored)
       index.ts
+    public/
+      images/
+        hue-bars/        # NOT used — hue bars are served by web; API only lists them
 
 packages/
   shared/                # @duhartist/shared
     src/
       schemas/           # Zod schemas (shared FE and BE)
       types/             # Types inferred from Zod
-
 
 Local paths (absolute):
 - Repo root: `~/Desktop/DuhArtist/web/duhartist`
@@ -108,9 +124,87 @@ These are **historical artifacts** — don't re-run against prod unless you inte
 - **Artwork list response shape.** `GET /api/artworks` returns `collection: { id, slug, title } | null` per item (Prisma `include` on the `Collection` relation). `artworkSchema` in shared mirrors this via `.nullable().optional()`; `createArtworkSchema` omits it. `GET /api/artworks` also accepts `?collection=<slug>` (client-facing filter, resolved server-side to `collectionId`). The `?collectionId=<cuid>` form is still supported for admin.
 - **Artwork list response — `.meta.optional()` in the shop equivalent.** `GET /api/products` returns `{ products }` with no `meta` (Phase 3 shape). The `shop-infinite` hook treats `meta` as optional and derives `hasNextPage` from it. Do not assume pagination on `/api/products` without checking.
 
-## Design system (Phase 4 — established across Blocks 4.1–4.8)
+## Design system (Phase 4 + Phase Polish additions)
 
-Full detail lives in `DESIGN.md`. The conventions below are the load-bearing invariants — the things that, if broken, will silently regress the design system.
+### New components (Phase Polish)
+
+- **`components/ui/RichTextEditor.tsx`** — TipTap editor. StarterKit + Link + Placeholder. Toolbar: Bold, Italic, Link, BulletList, OrderedList, Clear formatting. Controlled `value`/`onChange`. Empty state emits `''` (not `<p></p>`).
+- **`components/ui/RichTextView.tsx`** — Renders sanitized HTML from DB fields. Props: `html`, `className`, `tight?: boolean`. Behavior:
+  - Plain text → split on `\n\n`, render as `<p>` elements (with `<br>` for single `\n`), `space-y-3` between paragraphs
+  - HTML → `dangerouslySetInnerHTML` with DOMPurify sanitization, strips empty `<p></p>` (TipTap blank lines), `prose-p:my-1` + `space-y-3`
+  - `tight` → `space-y-0` + `prose-p:my-0` + `prose-p:leading-snug` (for poetry/spoken word — no paragraph gap, tight line-height)
+- **`components/layout/PageHeader.tsx`** — Shared page header: title + optional caption + optional `actions` + `hueBarSrc` + `variant` (`default` = `type-h2`, `display` = `type-display`). Used by Music; Art/Shop/About use the raw `type-h2` + `type-caption` pattern (no hue bar under page headers — per user decision).
+- **`components/layout/HueBar.tsx`** — Brand hue bar `<img>`. Props: `src` (defaults to `/images/hue-bars/default-bar.png`), `alt`, `size` (`sm`/`md`/`lg`), `className`. Responsive heights: mobile taller than desktop. Wrapper is `w-full` — bar spans its container.
+- **`components/layout/HueBarProvider.tsx`** — Fetches `/api/hue-bars` once, shuffles per page load, assigns distinct bars per seed (`'art'`, `'music'`, `'shop'`, `'art-detail'`, `'music-page'`). Same seed → same bar (stable). Different seeds → different bars (no repeat within page load). `useHueBar(seed)` hook.
+- **`components/home/HomeShopGrid.tsx`** — Paginated 3×2 grid (6 per page) replacing `HomeShopStrip`. Client-side pagination over `useProducts({ limit: 100 })`.
+- **`components/home/HorizontalStrip.tsx`** — Arrow buttons are **outside** the scroll viewport (flex siblings), bare chevrons (no circle chrome), `md:`-only (hidden on touch). Always-mounted at `opacity-0` when at scroll extreme to avoid layout shift.
+- **`components/art/MiniProductCard.tsx`** — Mini-card for Mini-Store. Fetches full product via `useProduct(product.slug)` to find first in-stock variant. Quick-add or "View" if out of stock.
+- **`components/art/MiniStore.tsx`** — Grid of connected products + "Go to store →" CTA. Only renders when `connectedProducts.length > 0`.
+- **`components/admin/DragSortableTable.tsx`** — Shared dnd-kit sortable table (used in AdminArtworks, AdminMusic, AdminProducts).
+- **`components/admin/UploadButton.tsx`** — Styled upload button (replaces raw `<input type="file">`).
+- **`components/admin/TrackPicker.tsx`**, **`ConnectedProductsPicker.tsx`**, **`RelatedProductsPicker.tsx`**, **`ArtworkPicker.tsx`** — Multi-select pickers for the new M-N relations.
+- **`components/admin/ProductImagesEditor.tsx`** — Drag-reorder images for products.
+- **`components/layout/ContentProtectionGate.tsx`** + **`hooks/useContentProtection.ts`** — Right-click/drag prevention + blur on visibility change. Admin bypass via `useAuthStore`.
+- **`components/layout/BackToTop.tsx`** — Fixed bottom-right scroll-to-top after 400px scroll.
+- **`lib/imagePriority.ts`** — `imagePriority(index, threshold=6)` returns `{ loading: 'eager'|'lazy', fetchpriority: 'high' }` for the first N images.
+- **`lib/hueBars.ts`** — Only `DEFAULT_HUE_BAR` constant (manifest retired — API provides the list).
+
+### Hue bar behavior (locked)
+
+- **Art Detail** — strictly `artwork.hueBarUrl ?? '/images/hue-bars/default-bar.png'`. **No random** on Art Detail — each artwork's bar is its own.
+- **Home sections** (Art/Music/Shop) — random distinct via `useHueBar('art'|'music'|'shop')`. No repeat within a page load.
+- **Music page header** — `useHueBar('music-page')` passed to `PageHeader`. (Actually removed when Music switched to Art's raw `type-h2` + caption pattern — no hue bar under page headers.)
+- **Interior pages** — no hue bar under page headers. Art form = `type-h2` + `type-caption`, no hue bar. Applied to Music, Shop, About.
+
+### Related products / connected products persistence
+
+- **`ProductFormModal`** — fetches full product via `useProduct(product?.slug)` when editing. The `useEffect` that sets `relatedProductIds` depends on `[product?.id, fullProductData !== undefined]` — the boolean flip catches the fetch resolution (the id doesn't change, so `fullProduct?.id` wouldn't trigger).
+- **`ArtworkFormModal`** — same pattern via `useArtworkBySlug(artwork?.slug)`. Syncs `connectedProductIds` when the fetch resolves.
+
+### Digital product stock rules (ShopDetail)
+
+| Category | `outOfStock` | Stock source |
+|---|---|---|
+| DIGITAL | always false | no stock — delivered via email |
+| PRINT | `inventoryCount <= 0` or no selected variant | `product.inventoryCount` |
+| APPAREL/CANVAS/NOVELTY | selected variant inactive or inventory 0 | `selectedVariant.inventory` |
+
+**PRINT/DIGITAL have a single synthetic "default" variant** (`sku: <productId>-default`) — created by `ensureDefaultVariant` in `ProductFormModal` on save (and backfilled for existing products via `scripts/backfill-default-variants.ts`). This keeps the checkout pipeline (which keys on `variantId`) working unchanged.
+
+### Related products schema
+
+- **`productWithVariantsSchema`** now includes `relatedTo: z.array(relatedProductSchema).optional()`.
+- **`relatedProductSchema`** — `{ id, name?, slug?, basePrice?, images? }` — optional fields accept both the by-slug full shape (`{ id, name, slug, basePrice, images }`) and the admin `/{id}` slim shape (`{ id }`).
+- `ShopDetail` renders `product.relatedTo` in the Related Products section.
+
+### Checkout — digital shipping exemption
+
+- `checkout.ts` computes `hasPhysicalItems = lines.some(l => l.variant.product.category !== 'DIGITAL')`.
+- Digital-only cart → `shippingCents = 0` (Stripe omits the shipping line).
+- Any physical item → flat $6 unless subtotal ≥ $75.
+- `Checkout.tsx` mirrors the same rule in its client-side preview.
+
+### Order confirmation email — attachments
+
+- `webhooks.ts` `sendConfirmation` builds `attachments` from `product.digitalFiles` for DIGITAL items — `[{ path: cloudinaryUrl, filename }]`.
+- `order-confirmation.ts` spreads `attachments` into `resend.emails.send(...)`.
+- `templates/order-confirmation.ts` renders "Your digital files are attached to this email." notice with filenames — no download links.
+- Resend fetches the Cloudinary URLs server-side and attaches them. 40 MB total cap per email.
+- The old "Your downloads (expire in 24 hours)" link block is **removed** — no signed download URLs (Cloudinary's `/image/download` API rejected `format=auto`).
+
+### Related products + connected products — admin pre-check flow
+
+Both `ProductFormModal` and `ArtworkFormModal` fetch the full product/artwork via the by-slug endpoint when editing (the list-row prop from the admin list doesn't include the M-N relation). The sync effect uses `[id, fetchedData !== undefined]` as deps — the id doesn't change when the fetch resolves, so the boolean flip is what triggers the re-run.
+
+### ArtDetail layout
+
+- `grid grid-cols-1 gap-8 md:grid-cols-2 md:items-start` — `md:items-start` prevents the image column from stretching to match the info column height.
+- Image: `className="h-auto max-w-full"` — natural size capped at column width (not `w-full` which would stretch).
+
+### RichTextView — poetry vs prose
+
+- **Prose (descriptions, muse)** — `space-y-3` between paragraphs, `prose-p:my-1`, `prose-p:leading-relaxed`.
+- **Poetry (wordSpoken)** — `<RichTextView html={...} tight />` — `space-y-0`, `prose-p:my-0`, `prose-p:leading-snug` (1.375 line-height). No paragraph gap; lines are one line-height apart.
 
 ### Tokens & theme
 
@@ -190,23 +284,55 @@ CSS-first, no Framer Motion. `useInView` (IntersectionObserver) is the only JS m
 
 ## Phase Discipline
 
-Phase 1 (Foundation) — **COMPLETE** (Blocks 1–6)
-Phase 2 (Content) — **COMPLETE** (Blocks 2.1–2.8; 2.4e deferred to Phase 5)
-Phase 3 (Commerce) — **COMPLETE** (Blocks 3.1–3.12 + 3.11b; live order verified: `DUH-2026-0001 | PAID | 1800`)
-**Phase 4 (Design System) — COMPLETE** (Blocks 4.1–4.10; live at https://duhartist.com)
+### Phase 1 (Foundation) — COMPLETE
+### Phase 2 (Content) — COMPLETE
+### Phase 3 (Commerce) — COMPLETE
+### Phase 4 (Design System) — COMPLETE
+### Phase Polish (P0–P11) — COMPLETE
 
-Content migrated:
+**Phase Polish summary (P0–P11):**
+
+| Phase | Shipped |
+|---|---|
+| **P0** | Schema migration (muse, wordSpoken, hueBarUrl, audioCompanion, visualCompanions, connectedProducts, isFeatured, digitalFiles, inventoryCount, etsyUrl, gumroadUrl, relatedTo, productSnapshot), shared schemas, `PROJECT_OVERVIEW.md` |
+| **P1** | Image protection + admin bypass, BackToTop, eager-first images, 2s toasts, admin toggle in Navbar, Navbar styling |
+| **P2** | TipTap rich text (`RichTextEditor`, `RichTextView`), `DragSortableTable`, batch reorder endpoints |
+| **P3** | Artworks admin — drag reorder, filter tabs, ArtworkForm with Muse/Word Spoken/Audio Companion/Connected Products/Hue Bar, upload button, sort order semantics |
+| **P4** | Music admin — drag reorder per type, duration autofill from audio, Visual Companions, centered filters |
+| **P5** | Shop admin — digital/print split, related products, price bug fix, delete with snapshot, featured, storefronts, image drag reorder |
+| **P6** | Home polish — hue bars per section (API + provider), strip arrows, shop grid pagination, "All Music" link, reduced margins |
+| **P7** | Art Detail — per-artwork hue bar, DuhStory, Muse, Word Spoken, Audio Companion, Mini-Store |
+| **P8** | Music public pages — PageHeader + centered filters, Visual Companions above tracks, RichTextView description |
+| **P9** | Shop public pages — Featured default filter, borderless ProductCard, gallery + thumbs, quantity selector, related products, Etsy/GumRoad, stock logic |
+| **P10** | Contact per-field error fix, Proton reply link, Admin Orders delete (list + detail), email from-address confirm |
+| **P11** | About page 2-col portrait layout |
+
+**Post-polish fixes:**
+- Digital products skip shipping (API + Checkout preview)
+- Digital products attach files to the confirmation email (Resend `attachments`)
+- Hue bar provider — no repeat within page load, per-page-load rotation via API
+- Related products persistence in admin (`ProductFormModal` fetches full product)
+- Related products persistence in ArtworkFormModal (`useArtworkBySlug` + sync effect)
+- Duplicate variant cleanup (PRINT/DIGITAL default variants)
+- Selected variant reset on related-product navigation (ShopDetail)
+- Quantity label under counter (ShopDetail)
+- Contact per-field validation (errors.name → errors.email/subject/message)
+- ArtDetail image natural-size + top-aligned columns
+- RichTextView — paragraph split on `\n\n`, empty `<p>` strip, `space-y-3` for prose, `tight` prop for poetry
+- New hue bars committed and deployed (18 total)
+- Domain apex `duhartist.com` fixed via Hostinger DNS A record + Vercel redirect
+- Stripe webhook recreated for Railway production endpoint
+- `STRIPE_WEBHOOK_SECRET` updated in Railway
+
+**Current live state:**
 - 14 artworks across 4 collections (pin-ups, flower-girls, subtles, collaborative)
 - 1 music release (SRT) with 3 tracks + streaming links
-- 3 products with variants; at least one verified live order
-- All live in production at duhartist.com
-
-**Phase 4 completion notes (4.8–4.10):**
-- 4.8 Accessibility & performance pass — **COMPLETE with one open item.** tsc clean, skip link, focus trap, aria-describedby, badge contrast, hero responsive `srcSet` (800/1200/1600), logo SVGO + explicit dimensions, route-level code splitting all shipped. Production Lighthouse on `/`: **Perf 86, A11y 96**. One A11y violation remains (unspecified — run Lighthouse on `/` to identify; likely hero wordmark accessibility or a filter button name). Deferred to Phase 5 as polish, not a blocker.
-- 4.9 Documentation — **COMPLETE** (DESIGN.md finalized).
-- 4.10 Deploy verification — **COMPLETE.** Railway build (generate → migrate → start order confirmed), Vercel SPA rewrite confirmed, all 7 public pages spot-checked, test purchase + webhook idempotency + admin smoke pass, contact form DB-only confirmed working.
-
-**Phase 5 (Admin polish + template extraction) — NOT STARTED.** See "Phase 5 block plan" at the bottom of this doc.
+- 3 products with variants; ≥1 verified live order
+- 18 hue bars in `/public/images/hue-bars/`
+- All live at `https://www.duhartist.com` (apex redirects to www)
+- Railway API at `https://chic-vitality-production-a921401c.up.railway.app`
+- Stripe webhook → Railway endpoint (recreated after fix)
+- Digital product email attachments confirmed working
 
 ## Duo Concept (Art ↔ Music pairing)
 
@@ -327,30 +453,65 @@ Content migrated:
 - Railway PostgreSQL provisioned; admin user seeded (`iamduhartist@pm.me`, role `ADMIN`).
 - Vercel deploys `apps/web` from `main`; Railway deploys `apps/api` from `main`. `duhartist.com` (and `www`) served by Vercel.
 
-## Deployment (Phase 1 outcome — do not re-derive)
+## API routes (Phase Polish additions)
+
+### New routes
+
+- `GET /api/hue-bars` — lists filenames in `apps/web/public/images/hue-bars/` (via `fs.readdir`). 30s in-memory cache. Returns `{ bars: string[] }`. Public.
+- `DELETE /api/orders/:id` — hard delete with cascade to OrderItem. Admin only.
+
+### Modified routes
+
+- `POST /api/products/:id/variants` — the `usesVariants` guard removed. All categories accept variant creation. PRINT/DIGITAL get a synthetic default variant.
+- `GET /api/products/by-slug/:slug` — includes `relatedTo` (full slim shape).
+- `GET /api/products/:id` — includes `relatedTo: { select: { id: true } }` (slim shape for admin form).
+- `GET /api/artworks/by-slug/:slug` — includes `audioCompanion` (track + release), `connectedProducts`, `visualCompanions` (back-relation), `soundsLike` (deprecated).
+- `GET /api/music-releases/by-slug/:slug` — includes `visualCompanions` (in addition to legacy `artworks` back-relation).
+- `POST /api/checkout/create-session` — `hasPhysicalItems` check → digital-only carts ship free.
+- `POST /api/webhooks/stripe` — `sendConfirmation` attaches digital files to email.
+- `POST /api/uploads` — digital file uploads use `kind: 'image'` (Cloudinary image resource type); `IMAGE_MIMES` accepts JPEG/PNG/WebP/GIF. Non-image digital files (PDF/ZIP) would need a `kind: 'raw'` bucket (not implemented).
+
+### Schema additions (P0)
+
+- `Artwork`: `muse`, `wordSpoken`, `hueBarUrl`, `audioCompanionId` (FK → Track), `connectedProducts` (M-N → Product)
+- `MusicRelease`: `visualCompanions` (M-N → Artwork)
+- `Product`: `isFeatured`, `digitalFiles`, `inventoryCount`, `etsyUrl`, `gumroadUrl`, `relatedTo`/`relatedFrom` (self M-N)
+- `OrderItem`: `productSnapshot` (JSONB), `productId`/`variantId` nullable with `onDelete: SetNull`
+- `Artwork.soundsLikeId` — deprecated (kept for migration window); `audioCompanionId` is the new field.
+
+## Deployment (Phase Polish updates)
 
 ### Railway (API + DB)
 
-- One project (`duhartist`) with services `Postgres` and `duhartist-api`.
-- Root Directory empty (monorepo root). Build Command: `pnpm --filter @duhartist/shared build && pnpm --filter @duhartist/api exec prisma generate && pnpm --filter @duhartist/api build`. Start Command: `pnpm --filter @duhartist/api start`. Pre-deploy: `pnpm --filter @duhartist/api exec prisma migrate deploy`.
-- Variables: `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`; `JWT_SECRET`, `JWT_EXPIRES_IN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `CORS_ORIGINS`, `NODE_ENV=production`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`, `WEB_URL=https://duhartist.com`.
-- `CORS_ORIGINS`: `http://localhost:5173,https://duhartist.com,https://www.duhartist.com,https://duhartist.vercel.app`.
-- **Railway does NOT seed data automatically.** Run `scripts/seed-products.ts` once against `DATABASE_PUBLIC_URL` or create via admin UI. **After running any migration script, flip `available: true`** (see "Migration scripts" note above).
+- Build Command: `pnpm --filter @duhartist/shared build && pnpm --filter @duhartist/api exec prisma generate && pnpm --filter @duhartist/api build`
+- Start Command: `pnpm --filter @duhartist/api start` (runs `node dist/index.js` — the compiled output)
+- **`dist/` must be rebuilt from current `src/`** — if the API is running `node dist/index.js` and `src/` changes without a rebuild, the old code runs. Run `pnpm --filter @duhartist/api build` after `src/` edits, or use `pnpm --filter @duhartist/api dev` (tsx watch) locally.
+- Pre-deploy: `pnpm --filter @duhartist/api exec prisma migrate deploy`
+- The API reads `/api/hue-bars` from `apps/web/public/images/hue-bars/` via `process.cwd()` — verify this path resolves in the Railway container. If the warning `[hue-bars] directory not found` appears in logs, the path needs adjusting (copy the folder into the API build or move it into the API's own `public/`).
+- **Hue bar files are read from the deployed repo** — new files must be committed and pushed to trigger a Railway deploy. `git status` showing untracked PNGs means they won't be in the deployed container.
 
 ### Vercel (Web)
 
-- Root Directory: `apps/web`. Framework: Vite. Output: `dist`.
-- `VITE_API_URL` = pure domain, no trailing slash, no `/api`. **Must be declared in `turbo.json` under `globalEnv`** or Turbo strips it.
-- `vercel.json` with SPA rewrite inside `apps/web/vercel.json`.
-- Env var changes require a new deployment (Vite inlines at build time).
-- Hobby plan: commit author email must match Vercel account owner.
+- Apex domain `duhartist.com` → redirects to `www.duhartist.com` (set in Vercel Domains).
+- DNS: Hostinger manages `duhartist.com` DNS. Apex `@` has an A record pointing to Vercel's per-project IP (check Settings → Domains for the exact value). `www` has a CNAME to `90797b091e5981e8.vercel-dns-017.com`.
+- **No AAAA record** for the apex — Vercel doesn't support IPv6 for custom domains on external DNS; an AAAA record can cause failures.
+- No Cloudflare proxy (DNS only / grey cloud) if DNS were on Cloudflare — currently Hostinger.
 
-### Stripe Dashboard webhook
+### Digital product delivery
 
-- Endpoint: `https://<railway-api-domain>/api/webhooks/stripe`, events: `checkout.session.completed`.
-- Signing secret goes into Railway `STRIPE_WEBHOOK_SECRET`. Local `.env` keeps the *CLI's* `whsec_` from `stripe listen` — different values, don't swap.
-- Local: `stripe listen --events checkout.session.completed --forward-to localhost:3000/api/webhooks/stripe`.
-- `stripe trigger payment_intent.succeeded` is not useful — webhook handles `checkout.session.completed` only.
+- Digital files are **attached** to the order confirmation email via Resend (`attachments: [{ path, filename }]`).
+- No signed download URLs — Cloudinary's `/image/download` API rejected `format=auto`; the attachment approach bypasses URL signing entirely.
+- Resend fetches the Cloudinary URLs server-side. Requires the URLs to be publicly accessible (the upload response delivery URLs are).
+- 40 MB total cap per email. If a digital product's files exceed that, the email send fails (logged, order still commits).
+
+## Stripe Dashboard webhook (production)
+
+- **Endpoint URL:** `https://chic-vitality-production-a921401c.up.railway.app/api/webhooks/stripe`
+- **Events:** `checkout.session.completed`
+- **Signing secret:** set in Railway Variables as `STRIPE_WEBHOOK_SECRET` (newly generated when the endpoint was recreated)
+- **Local dev:** `stripe listen --events checkout.session.completed --forward-to localhost:3000/api/webhooks/stripe` — the CLI's `whsec_` goes in `apps/api/.env` (local only — different from the Railway one)
+
+**Important:** Stripe sends events to whichever endpoint URL is configured. If the local API terminal shows no webhook activity after an order, Stripe is hitting a different endpoint (e.g. Railway). Check Stripe Dashboard → Developers → Webhooks → the endpoint URL before debugging local code.
 
 ### Resend (Email)
 
@@ -369,6 +530,29 @@ For any new code, respond with:
 No history lessons. No tangents. Focus on the current block.
 
 ## Known issues / fixes learned
+
+- **Stale `dist/` after `src/` edits** — if the API runs `node dist/index.js` (production / `start` script), it uses compiled output, not TS. `pnpm --filter @duhartist/api build` rebuilds `dist/`. Symptom: source changes don't take effect. Check `ps -p <pid> -o command=` to see if the running process is `node dist/` or `tsx watch src/`.
+- **Stripe webhook hitting the wrong API** — the Dashboard endpoint URL is what matters. If the local API terminal shows no webhook activity after an order, Stripe is hitting a different endpoint (e.g. Railway). Check Stripe Dashboard → Developers → Webhooks.
+- **`format=auto` rejected by Cloudinary's `/image/download` API** — `private_download_url(publicId, 'auto')` fails with "Invalid extension in transformation: auto". The download API needs a real extension. For digital product delivery, **attach the files to the email** instead (Resend `attachments`) — no download URLs at all.
+- **Hue bar files not showing in production** — the Railway API reads the folder from its own container filesystem. New files must be committed + pushed. If the folder path doesn't resolve in the Railway container, the API returns `{"bars":[]}`. Check the API logs for `[hue-bars] directory not found`.
+- **`git add` with multi-line paste** — each line after the first is treated as a separate shell command. Use `git add <folder>/` or a single-line glob.
+- **`useEffect` dep on `fullProduct?.id` doesn't fire when fetch resolves** — the id is the same before and after the fetch (same product). Use `fullProductData !== undefined` as the dep — a boolean flip that catches the transition.
+- **`prose-p:my-1` doesn't apply to plain-text `RichTextView` branch** — the plain-text branch renders `<p className="whitespace-pre-line">`, not inside `.prose`. Add `space-y-3` on the wrapper for paragraph spacing.
+- **TipTap empty `<p></p>` tags** — blank lines in the editor become empty `<p>` elements that add excess spacing via `prose-p:my-1`. Strip them with `.replace(/<p>(?:<br\s*\/?>)?\s*<\/p>/gi, '')` before `dangerouslySetInnerHTML`.
+- **Poetry spacing vs prose spacing** — both use `<p>` elements, but poetry wants no paragraph gap (`space-y-0` + `prose-p:my-0` + `leading-snug`) while prose wants `space-y-3` + `prose-p:my-1` + `leading-relaxed`. Use the `tight` prop on `RichTextView` for poetry.
+- **Duplicate `useState` from paste** — pasting a full file over an existing one can duplicate lines. Check with `grep -c "const \[X" file` after big overwrites.
+- **`useProduct` import missing** — `MiniProductCard` uses `useProduct` from `products-admin.ts` — the export must be there (`export function useProduct`). If missing → `Cannot find module` or `undefined`.
+- **Related products pre-check in admin** — the list-row prop doesn't include the M-N relation. Fetch the full product via the by-slug endpoint when editing, and sync the picker state when the fetch resolves (boolean flip dep).
+- **`ensureDefaultVariant` for PRINT/DIGITAL** — the checkout pipeline keys on `variantId`, so variant-less categories need a synthetic default variant. Created by `ProductFormModal` on save (and by the backfill script for existing products). `sku: <productId>-default`. DIGITAL inventory = 999999; PRINT inventory = `inventoryCount`.
+- **Contact per-field validation** — the original code referenced `errors.name` for all fields. Fix: `errors.email`, `errors.subject`, `errors.message` per field.
+- **Duplicate variant cleanup** — PRINT products that already had a variant before the backfill got a second `-default` variant. Cleanup script keeps one per product. Symptom: two "One size" options in ShopDetail.
+- **Selected variant reset on related-product navigation** — `ShopDetail` state persists when navigating via related-product `<Link>` (same component instance). Reset `selectedVariantId`, `quantity`, `activeImageIndex` in a `useEffect` keyed on `product?.id`.
+- **Quantity label placement** — "under the counter, not beside it" — wrapper `flex flex-col items-center gap-2` with counter first, label below.
+- **ArtDetail image natural size** — `md:items-start` on the grid + `h-auto max-w-full` on the image (not `w-full`). Without `items-start` the image column stretches to match the info column height.
+- **Vercel Hobby is non-commercial** — a live shop with Stripe Checkout requires Vercel Pro ($20/month). The Hobby plan explicitly restricts to personal, non-commercial projects.
+- **`railway run --service api`** — read logs to check for `[hue-bars] directory not found` warnings.
+- **Hue bar provider — don't cache the fallback** — when `data?.bars` is undefined (fetch pending), `getBar` returns `DEFAULT_HUE_BAR` without caching it. Caching the fallback meant all seeds got `default-bar.png` forever.
+- **Hue bar assignments — compare bare filenames** — the `used` set must compare the same string format as the pool. Storing full URLs in `assignments` and comparing against bare filenames in the pool → `find` never matches → every seed gets `pool[0]`. Store bare filenames, prepend `/images/hue-bars/` on return.
 
 [unchanged verbatim from prior CONVENTIONS except Phase 4 additions + two new Phase 4.10 entries. All entries below still apply.]
 

@@ -11,7 +11,11 @@ import { Container } from '@/components/layout/Container';
 import { RichTextView } from '@/components/ui/RichTextView';
 import { ExternalButtonLink } from '@/components/primitives/ButtonLink';
 import { cloudinaryGrid } from '@/lib/cloudinary';
+import { computeSalePriceCents } from '@duhartist/shared';
 import type { ProductVariant } from '@duhartist/shared';
+import { HorizontalStrip } from '@/components/home/HorizontalStrip';
+import { FadeInImage } from '@/components/ui/FadeInImage';
+
 
 function variantLabel(v: ProductVariant): string {
   return [v.size, v.color].filter(Boolean).join(' · ') || 'One size';
@@ -21,6 +25,13 @@ export default function ShopDetail() {
   const { slug } = useParams<{ slug: string }>();
   const { data, isLoading, error } = useProduct(slug);
   const product = data?.product;
+  console.log('[ShopDetail]', {
+    slug,
+    isLoading,
+    hasError: !!error,
+    errorMessage: error instanceof Error ? error.message : null,
+    hasProduct: !!product,
+  });
 
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -85,7 +96,11 @@ export default function ShopDetail() {
         selectedVariant.inventory === 0 ||
         !selectedVariant.active;
 
-  const unitPrice = selectedVariant?.price ?? product.basePrice;
+  const salePrice = computeSalePriceCents(product);
+  const hasSale = salePrice != null && selectedVariant?.price == null;
+  const unitPrice = hasSale
+    ? salePrice!
+    : selectedVariant?.price ?? product.basePrice;
 
   const availableStock = isDigital
     ? MAX_QUANTITY
@@ -141,7 +156,7 @@ export default function ShopDetail() {
         <div>
           <div className="overflow-hidden rounded-lg bg-muted">
             {activeImage ? (
-              <img
+              <FadeInImage
                 src={activeImage}
                 alt={product.name}
                 loading="eager"
@@ -170,7 +185,7 @@ export default function ShopDetail() {
                       : 'ring-transparent hover:ring-border'
                   }`}
                 >
-                  <img
+                  <FadeInImage
                     src={cloudinaryGrid(url)}
                     alt=""
                     loading="lazy"
@@ -185,7 +200,21 @@ export default function ShopDetail() {
         {/* Info + purchase controls */}
         <div>
           <h1 className="type-h2">{product.name}</h1>
-          <p className="type-body-md">${(unitPrice / 100).toFixed(2)}</p>
+          {hasSale ? (
+            <p className="type-body-md">
+              <span className="line-through opacity-60">
+                ${(product.basePrice / 100).toFixed(2)}
+              </span>{' '}
+              <span className="font-medium">
+                ${(unitPrice / 100).toFixed(2)}
+              </span>
+              <span className="type-caption-sm ml-2 text-destructive">
+                −{Math.round(((product.basePrice - unitPrice) / product.basePrice) * 100)}%
+              </span>
+            </p>
+          ) : (
+            <p className="type-body-md">${(unitPrice / 100).toFixed(2)}</p>
+          )}
 
           {product.description && (
             <RichTextView
@@ -225,7 +254,7 @@ export default function ShopDetail() {
             <button
               onClick={handleAddToCart}
               disabled={outOfStock || atMax || !selectedVariant}
-              className="type-body w-full rounded bg-foreground py-3 font-medium text-background transition-colors hover:bg-foreground/90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="type-body w-full rounded bg-foreground py-3 font-medium text-background disabled:cursor-not-allowed disabled:opacity-50"
             >
               {outOfStock
                 ? 'Out of stock'
@@ -238,32 +267,31 @@ export default function ShopDetail() {
               <div className="mt-4 flex flex-col items-center gap-2">
                 <label className="type-caption text-muted-foreground">Quantity</label>
                 <div className="flex items-center rounded border border-border">
-    
-    <button
-      type="button"
-      aria-label="Decrease quantity"
-      onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-      disabled={clampedQuantity <= 1}
-      className="type-body px-3 py-1 text-foreground transition-colors hover:bg-muted disabled:opacity-40"
-    >
-      −
-    </button>
-    <span className="type-body w-10 text-center" aria-live="polite">
-      {clampedQuantity}
-    </span>
-    <button
-      type="button"
-      aria-label="Increase quantity"
-      onClick={() =>
-        setQuantity((q) => Math.min(Math.max(maxAddable, 1), q + 1))
-      }
-      disabled={clampedQuantity >= Math.max(maxAddable, 1)}
-      className="type-body px-3 py-1 text-foreground transition-colors hover:bg-muted disabled:opacity-40"
-    >
-      +
-    </button>
-  </div>
-</div>
+                  <button
+                    type="button"
+                    aria-label="Decrease quantity"
+                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    disabled={clampedQuantity <= 1}
+                    className="type-body px-3 py-1 text-foreground transition-colors hover:bg-muted disabled:opacity-40"
+                  >
+                    −
+                  </button>
+                  <span className="type-body w-10 text-center" aria-live="polite">
+                    {clampedQuantity}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Increase quantity"
+                    onClick={() =>
+                      setQuantity((q) => Math.min(Math.max(maxAddable, 1), q + 1))
+                    }
+                    disabled={clampedQuantity >= Math.max(maxAddable, 1)}
+                    className="type-body px-3 py-1 text-foreground transition-colors hover:bg-muted disabled:opacity-40"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
             )}
 
             {inCartQty > 0 && (
@@ -310,38 +338,46 @@ export default function ShopDetail() {
 
       {/* Related Products */}
       {related.length > 0 && (
-        <section className="mt-16 border-t border-border pt-8">
-          <h2 className="type-h2 mb-6">Related Products</h2>
-          <div className="grid grid-cols-2 gap-4 sm:gap-6 md:grid-cols-4">
-            {related.map((r) => (
-              <Link
-                key={r.id}
-                to={`/shop/${r.slug ?? ''}`}
-                className="group block"
-              >
-                <div className="aspect-square overflow-hidden bg-muted">
-                  {r.images?.[0] ? (
-                    <img
-                      src={cloudinaryGrid(r.images[0])}
-                      alt={r.name ?? ''}
-                      loading="lazy"
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
-                  ) : (
-                    <div className="type-caption flex h-full items-center justify-center text-muted-foreground">
-                      No image
-                    </div>
-                  )}
-                </div>
-                <h3 className="type-h4 mt-2">{r.name ?? 'Untitled'}</h3>
-                <p className="type-caption mt-1 text-muted-foreground">
-                  ${((r.basePrice ?? 0) / 100).toFixed(2)}
-                </p>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-    </Container>
+      <section className="mt-16 border-t border-border pt-8">
+        <div className="mb-6 flex items-end justify-between gap-4">
+          <h2 className="type-h3">Related Products</h2>
+          <Link
+            to="/shop"
+            className="type-caption-accent"
+          >
+          View all →
+        </Link>
+        </div>
+        <HorizontalStrip>
+          {related.map((r) => (
+          <Link
+            key={r.id}
+            to={`/shop/${r.slug ?? ''}`}
+            className="group block w-[220px]"
+            >
+            <div className="overflow-hidden bg-muted">
+              {r.images?.[0] ? (
+                <FadeInImage
+                  src={cloudinaryGrid(r.images[0])}
+                  alt={r.name ?? ''}
+                  loading="lazy"
+                  className="h-full w-full object-cover rounded-sm"
+                />
+              ) : (
+              <div className="type-caption flex h-full items-center justify-center text-muted-foreground">
+                No image
+              </div>
+            )}
+            </div>
+            <h3 className="type-h5 mt-2">{r.name ?? 'Untitled'}</h3>
+            <p className="type-caption mt-1 text-muted-foreground">
+              ${((r.basePrice ?? 0) / 100).toFixed(2)}
+            </p>
+            </Link>
+          ))}
+        </HorizontalStrip>
+      </section>
+    )}
+  </Container>
   );
 }

@@ -8,6 +8,7 @@ import {
 } from '@/stores/cart.store';
 import { useProducts } from '@/lib/queries/products';
 import { ButtonLink } from '@/components/primitives/ButtonLink';
+import { computeSalePriceCents } from '@duhartist/shared';
 import type { ProductWithVariants, ProductVariant } from '@duhartist/shared';
 
 interface Props {
@@ -22,6 +23,7 @@ interface ResolvedLine {
   product: ProductWithVariants;
   variant: ProductVariant;
   unitPriceCents: number;
+  regularUnitPriceCents: number;
 }
 
 export function CartDrawer({ open, onClose }: Props) {
@@ -40,6 +42,15 @@ export function CartDrawer({ open, onClose }: Props) {
       if (!product) return [];
       const variant = product.variants.find((v) => v.id === item.variantId);
       if (!variant) return [];
+      // Effective price: variant's own price wins; else sale on basePrice; else basePrice
+      const regularUnitPriceCents = variant.price ?? product.basePrice;
+      let unitPriceCents: number;
+      if (variant.price != null) {
+        unitPriceCents = variant.price;
+      } else {
+        const salePrice = computeSalePriceCents(product);
+        unitPriceCents = salePrice ?? product.basePrice;
+      }
       return [
         {
           variantId: item.variantId,
@@ -47,7 +58,8 @@ export function CartDrawer({ open, onClose }: Props) {
           quantity: item.quantity,
           product,
           variant,
-          unitPriceCents: variant.price ?? product.basePrice,
+          unitPriceCents,
+          regularUnitPriceCents,
         },
       ];
     });
@@ -163,7 +175,18 @@ export function CartDrawer({ open, onClose }: Props) {
                       </button>
                     </div>
                     <p className="type-body font-medium">
-                      ${((line.unitPriceCents * line.quantity) / 100).toFixed(2)}
+                      {line.regularUnitPriceCents !== line.unitPriceCents ? (
+                        <>
+                          <span className="line-through opacity-60">
+                            ${((line.regularUnitPriceCents * line.quantity) / 100).toFixed(2)}
+                          </span>{' '}
+                          <span className="text-foreground">
+                            ${((line.unitPriceCents * line.quantity) / 100).toFixed(2)}
+                          </span>
+                        </>
+                      ) : (
+                        <>${((line.unitPriceCents * line.quantity) / 100).toFixed(2)}</>
+                      )}
                     </p>
                   </div>
                 </div>
