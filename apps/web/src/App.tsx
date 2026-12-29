@@ -4,6 +4,7 @@ import { Shell } from '@/components/layout/Shell';
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
 import { AdminShell } from '@/components/layout/AdminShell';
 import { ScrollToTop } from '@/components/layout/ScrollToTop';
+import { Analytics } from '@/components/Analytics';
 
 const Home            = lazy(() => import('@/pages/Home'));
 const Music           = lazy(() => import('@/pages/Music'));
@@ -30,6 +31,7 @@ const AdminMessages = lazy(() => import('@/pages/admin/AdminMessages').then(m =>
 function App() {
   return (
     <Suspense fallback={null}>
+      <Analytics />
       <ScrollToTop />
       <Routes>
         {/* Public site — wrapped in Shell (Navbar + Footer) */}

@@ -10,6 +10,7 @@ import { useSubmitContactMessage } from '@/lib/queries/contact';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Container } from '@/components/layout/Container';
+import { track } from '@/lib/analytics';
 
 const inputClass =
   'flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 md:text-sm';
@@ -34,14 +35,15 @@ export default function Contact() {
   });
 
   const onSubmit = form.handleSubmit(async (values) => {
-    try {
-      await submit.mutateAsync(values);
-      toast.success('Message sent — I’ll be in touch soon.');
-      form.reset();
-    } catch (err) {
-      toast.error(errorMessage(err, 'Failed to send message'));
-    }
-  });
+  try {
+    await submit.mutateAsync(values);
+    track('contact_submit');
+    toast.success('Message sent — I’ll be in touch soon.');
+    form.reset();
+  } catch (err) {
+    toast.error(errorMessage(err, 'Failed to send message'));
+  }
+});
 
   const { errors } = form.formState;
   const isSubmitting = submit.isPending;

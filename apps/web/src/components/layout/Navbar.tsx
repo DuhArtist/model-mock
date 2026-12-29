@@ -26,11 +26,11 @@ const CONNECT_ITEMS = [
 ] as const;
 
 const MUSIC_PAGES = [
-  { href: 'https://music.apple.com/', label: 'Apple Music' },
-  { href: 'https://open.spotify.com/', label: 'Spotify' },
+  { href: 'https://music.apple.com/us/artist/duhartist/6823661281', label: 'Apple Music' },
+  { href: 'https://open.spotify.com/artist/0xCRtFacxE2e7dmghyhkqF', label: 'Spotify' },
   { href: 'https://bandcamp.com/', label: 'Bandcamp' },
-  { href: 'https://youtube.com/', label: 'YouTube' },
-  { href: 'https://instagram.com/', label: 'Instagram' },
+  { href: 'https://music.youtube.com/channel/UCzx5JEsNH_1HNdgjYdnXpyg', label: 'YouTube' },
+  { href: 'https://www.instagram.com/iamduhartist/', label: 'Instagram' }
 ] as const;
 
 /**
@@ -202,7 +202,7 @@ export function Navbar() {
               </ul>
             </NavDropdown>
 
-            <NavDropdown label="Music Pages">
+            <NavDropdown label="Music & Socials">
               <ul className="space-y-0.5">
                 {MUSIC_PAGES.map((item) => (
                   <li key={item.label}>

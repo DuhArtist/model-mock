@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useCartStore } from '@/stores/cart.store';
+import { track } from '@/lib/analytics';
 
 export default function CheckoutSuccess() {
   const [params] = useSearchParams();
@@ -15,6 +16,10 @@ export default function CheckoutSuccess() {
       setCleared(true);
     }
   }, [sessionId, cleared, clearCart]);
+
+  useEffect(() => {
+  track('checkout_success');
+}, []);
 
   if (!sessionId) {
     return (

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { cartItemSchema, type CartItem } from '@duhartist/shared';
+import { track } from '@/lib/analytics';
 
 /**
  * Cart line — identical shape to CartItem from @duhartist/shared.
@@ -40,7 +41,8 @@ export const useCartStore = create<CartState>()(
     (set) => ({
       items: [],
 
-      addItem: (item) =>
+      addItem: (item) => {
+        track('add_to_cart', { variantId: item.variantId });
         set((state) => {
           const existing = state.items.find(
             (i) => i.variantId === item.variantId,
@@ -66,7 +68,8 @@ export const useCartStore = create<CartState>()(
               { ...item, quantity: Math.min(item.quantity, MAX_QUANTITY) },
             ],
           };
-        }),
+        });
+      },
 
       removeItem: (variantId) =>
         set((state) => ({
@@ -79,7 +82,7 @@ export const useCartStore = create<CartState>()(
           return {
             items: state.items.filter((item) => available.has(item.variantId)),
           };
-        }), 
+        }),
 
       updateQuantity: (variantId, quantity) =>
         set((state) => {

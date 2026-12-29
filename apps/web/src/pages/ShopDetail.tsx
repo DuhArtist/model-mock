@@ -15,6 +15,7 @@ import { computeSalePriceCents } from '@duhartist/shared';
 import type { ProductVariant } from '@duhartist/shared';
 import { HorizontalStrip } from '@/components/home/HorizontalStrip';
 import { FadeInImage } from '@/components/ui/FadeInImage';
+import { track } from '@/lib/analytics';
 
 
 function variantLabel(v: ProductVariant): string {
@@ -25,13 +26,6 @@ export default function ShopDetail() {
   const { slug } = useParams<{ slug: string }>();
   const { data, isLoading, error } = useProduct(slug);
   const product = data?.product;
-  console.log('[ShopDetail]', {
-    slug,
-    isLoading,
-    hasError: !!error,
-    errorMessage: error instanceof Error ? error.message : null,
-    hasProduct: !!product,
-  });
 
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -44,6 +38,12 @@ export default function ShopDetail() {
     setQuantity(1);
     setActiveImageIndex(0);
   }, [product?.id]);
+
+  useEffect(() => {
+  if (product?.slug) {
+    track('product_view', { slug: product.slug });
+  }
+}, [product?.slug]);
 
   useEffect(() => {
     if (!product || selectedVariantId) return;

@@ -8,6 +8,7 @@ import { useCartStore, selectItemCount } from '@/stores/cart.store';
 import { useProducts } from '@/lib/queries/products';
 import { useCreateCheckoutSession, useCheckoutConfig } from '@/lib/queries/checkout';
 import { computeSalePriceCents } from '@duhartist/shared';
+import { track } from '@/lib/analytics';
 
 const formSchema = z.object({
   email: z.string().email('Invalid email'),
@@ -86,6 +87,10 @@ export default function Checkout() {
       // Don't auto-redirect; render the empty message below.
     }
   }, [productsLoading, itemCount]);
+
+  useEffect(() => {
+  track('checkout_start');
+}, []);
 
   const onSubmit = (values: FormValues) => {
     if (items.length === 0) {
