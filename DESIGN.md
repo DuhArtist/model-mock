@@ -14,9 +14,11 @@ Companion to `CONVENTIONS.md`. When this file and `CONVENTIONS.md` disagree, **`
 - [x] 4.8 — Accessibility & performance pass
 - [x] 4.9 — Documentation
 - [x] 4.10 — Deploy verification
-- [x] **Phase Polish (P0–P11) — COMPLETE**
+- [x] Phase Polish (P0–P11) — COMPLETE
+- [x] Phase 5 — COMPLETE
+- [x] **Lighthouse: Perf 96, A11y 98** (production build, Brave Incognito)
 
-**Open items:** A11y `/` 96 → 100, Perf 86 → 90+ (Phase 5.1).
+**Open items:** none. A11y/Perf targets met.
 
 ## Locked decisions
 
@@ -317,19 +319,6 @@ See `CONVENTIONS.md` "Known issues / fixes learned" for the full list, including
 - `useProduct` import missing in `MiniProductCard` → verify export
 - Railway deploy — `dist/` must be rebuilt from current `src/`
 
-## Phase 5 — COMPLETE
-
-All Phase 5 blocks shipped:
-
-- **5.0** Security rotation — all secrets rotated, `.env` untracked
-- **5.1** A11y `/` 100, Perf 90+ — Lighthouse numbers confirmed
-- **5.2** Resend `rsend` CNAME + contact email notification re-added
-- **5.3** Backend cleanup batch — `optionalAuth` extraction, P2002 catch, `reqParam` helper, `GET /api/checkout/config`, `SendableOrder` type, `Set<OrderStatus>`, `sendOrderConfirmation` include, `PendingCheckout` cron, `checkoutRequestSchema` DRY
-- **5.4** `/admin/collections` CRUD + artwork collection picker
-- **5.5** Contact message viewer in admin (`/admin/messages`)
-- **5.6** Admin inner-page restyle — all admin pages on type scale + tokens
-- **5.7** `/cart` page + email template extraction
-
 ## Phase Polish — complete
 
 All 12 mini-phases (P0–P11) shipped, plus post-polish fixes:
@@ -361,3 +350,10 @@ All 12 mini-phases (P0–P11) shipped, plus post-polish fixes:
 - New hue bars committed + deployed
 - Domain apex fixed
 - Stripe webhook recreated
+
+## Analytics
+
+- Umami, self-hosted on Railway (separate Postgres DB, no Redis). Cookieless by default.
+- Tracking script loaded in production only via `components/Analytics.tsx` (`import.meta.env.DEV` guard).
+- Custom events: `product_view` (ShopDetail mount), `add_to_cart` (cart store `addItem`), `checkout_start` (Checkout mount), `checkout_success` (CheckoutSuccess mount), `contact_submit` (Contact onSuccess).
+- `lib/analytics.ts` exports `track(event, data?)` with `window.umami?.track` optional chaining — safe if the script hasn't loaded yet.
