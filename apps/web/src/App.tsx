@@ -27,6 +27,11 @@ const AdminOrders      = lazy(() => import('@/pages/admin/AdminOrders'));
 const AdminOrderDetail = lazy(() => import('@/pages/admin/AdminOrderDetail'));
 const AdminProducts    = lazy(() => import('@/pages/admin/AdminProducts'));
 const AdminMessages = lazy(() => import('@/pages/admin/AdminMessages').then(m => ({ default: m.AdminMessages })));
+const Subscribe = lazy(() => import('@/pages/Subscribe'));
+const FanLogin = lazy(() => import('@/pages/auth/Login'));
+const FanMagic = lazy(() => import('@/pages/auth/Magic'));
+const FanRegister = lazy(() => import('@/pages/auth/Register'));
+const Account = lazy(() => import('@/pages/Account'));
 
 function App() {
   return (
@@ -49,6 +54,11 @@ function App() {
           <Route path="/checkout" element={<Checkout />} />
           <Route path="/checkout/success" element={<CheckoutSuccess />} />
           <Route path="/checkout/cancel" element={<CheckoutCancel />} />
+          <Route path="/subscribe" element={<Subscribe />} />
+          <Route path="/auth/login" element={<FanLogin />} />
+          <Route path="/auth/magic" element={<FanMagic />} />
+          <Route path="/auth/register" element={<FanRegister />} />
+          <Route path="/account" element={<Account />} />
         </Route>
 
         {/* Admin login — standalone, no shell */}

@@ -8,3 +8,4 @@ export * from './newsletter.js';
 export * from './contact.js';
 export * from './health.js';
 export * from './cart.js';
+export * from './fan.js';

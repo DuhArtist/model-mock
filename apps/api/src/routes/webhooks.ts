@@ -12,34 +12,14 @@ import { v2 as cloudinary } from 'cloudinary';
 
 const router = Router();
 
-/**
- * Generate a 24-hour signed download URL for a digital file.
- *
- * `private_download_url(publicId, format, options)` needs a REAL extension —
- * `'auto'` is rejected by Cloudinary's /download API ("Invalid extension in
- * transformation: auto"). We extract the extension from the source URL, and
- * fall back to 'png' if there isn't one.
- */
 function getSignedUrl(fileUrl: string): string | null {
   try {
     const uploadIdx = fileUrl.indexOf('/upload/');
-    if (uploadIdx === -1) {
-      console.error('getSignedUrl: not a Cloudinary upload URL:', fileUrl);
-      return null;
-    }
-
-    // Everything after /upload/ — includes the version segment (v123/) and the
-    // public_id, with the file extension at the end.
+    if (uploadIdx === -1) return null;
     const afterUpload = fileUrl.slice(uploadIdx + '/upload/'.length);
     const lastDot = afterUpload.lastIndexOf('.');
-    const ext =
-      lastDot !== -1
-        ? afterUpload.slice(lastDot + 1).toLowerCase()
-        : 'png';
-    // public_id = path after /upload/, minus the extension — keeps the version
-    const publicId =
-      lastDot !== -1 ? afterUpload.slice(0, lastDot) : afterUpload;
-
+    const ext = lastDot !== -1 ? afterUpload.slice(lastDot + 1).toLowerCase() : 'png';
+    const publicId = lastDot !== -1 ? afterUpload.slice(0, lastDot) : afterUpload;
     return cloudinary.utils.private_download_url(publicId, ext, {
       expires_at: Math.floor(Date.now() / 1000) + 60 * 60 * 24,
     });
@@ -48,7 +28,6 @@ function getSignedUrl(fileUrl: string): string | null {
     return null;
   }
 }
-
 
 type OrderWithJoinedItems = Prisma.OrderGetPayload<{
   include: {
@@ -61,10 +40,6 @@ type OrderWithJoinedItems = Prisma.OrderGetPayload<{
   };
 }>;
 
-/**
- * Shape of the productSnapshot JSON column.
- * Matches what's written to the DB in the checkout webhook below.
- */
 type ProductSnapshot = {
   name: string;
   image: string | null;
@@ -113,6 +88,30 @@ router.post(
       return;
     }
 
+    // ---------- Subscription lifecycle events ----------
+    if (event.type === 'customer.subscription.updated') {
+      const sub = event.data.object as Stripe.Subscription;
+      await prisma.subscription.updateMany({
+        where: { stripeSubscriptionId: sub.id },
+        data: {
+          status: mapStripeStatus(sub.status),
+          currentPeriodEnd: new Date(getCurrentPeriodEnd(sub) * 1000),
+        },
+      });
+      res.json({ received: true });
+      return;
+    }
+
+    if (event.type === 'customer.subscription.deleted') {
+      const sub = event.data.object as Stripe.Subscription;
+      await prisma.subscription.updateMany({
+        where: { stripeSubscriptionId: sub.id },
+        data: { status: 'CANCELLED' },
+      });
+      res.json({ received: true });
+      return;
+    }
+
     if (event.type !== 'checkout.session.completed') {
       res.json({ received: true });
       return;
@@ -120,22 +119,64 @@ router.post(
 
     const session = event.data.object as Stripe.Checkout.Session;
 
-    // ---------- Idempotency FIRST: replay / retry short-circuit ----------
+    // ---------- Subscription checkout branch ----------
+    if (session.mode === 'subscription') {
+      const fanId = session.metadata?.fanId;
+      const tierId = session.metadata?.tierId;
+      if (!fanId || !session.subscription) {
+        console.error('Subscription webhook missing metadata/subscription', session.id);
+        res.json({ received: true });
+        return;
+      }
+
+      const stripeSubId = typeof session.subscription === 'string'
+        ? session.subscription
+        : session.subscription.id;
+
+      const existingSub = await prisma.subscription.findUnique({
+        where: { stripeSubscriptionId: stripeSubId },
+      });
+      if (existingSub) {
+        res.json({ received: true, duplicate: true });
+        return;
+      }
+
+      const stripeSub = await stripe.subscriptions.retrieve(stripeSubId);
+      const tier = tierId
+        ? await prisma.subscriptionTier.findUnique({ where: { id: tierId } })
+        : null;
+
+      await prisma.subscription.create({
+        data: {
+          fanId,
+          tierId: tier?.id ?? null,
+          months: tier?.months ?? 1,
+          stripeSubscriptionId: stripeSubId,
+          stripeCustomerId: typeof session.customer === 'string'
+            ? session.customer
+            : session.customer?.id ?? '',
+          status: 'ACTIVE',
+          priceCents: tier?.priceCents ?? 0,
+          currentPeriodEnd: new Date(getCurrentPeriodEnd(stripeSub) * 1000),
+        },
+      });
+
+      res.json({ received: true });
+      return;
+    }
+
+    // ---------- One-time order branch (existing) ----------
     const existing = await prisma.order.findUnique({
       where: { stripeSessionId: session.id },
       select: { id: true, orderNumber: true },
     });
     if (existing) {
-      console.log(
-        `Replay for session ${session.id} — order ${existing.orderNumber} already exists`,
-      );
       res.json({ received: true, duplicate: true, orderId: existing.id });
       return;
     }
 
     const pendingId = session.metadata?.pendingCheckoutId;
     if (!pendingId) {
-      console.error('Webhook missing pendingCheckoutId metadata', session.id);
       res.status(400).json({ error: 'Missing pending checkout reference' });
       return;
     }
@@ -145,25 +186,17 @@ router.post(
       select: { payload: true },
     });
     if (!pending) {
-      console.error(
-        'PendingCheckout not found and no order exists — orphaned webhook',
-        pendingId,
-        session.id,
-      );
       res.status(404).json({ error: 'Pending checkout not found' });
       return;
     }
 
     const payload = pending.payload as unknown as Payload;
-
-    // ---------- Order number via Postgres sequence ----------
     const year = new Date().getFullYear();
     const seqResult = await prisma.$queryRaw<Array<{ nextval: bigint }>>`
       SELECT nextval('order_number_seq') AS nextval
     `;
     const seqRow = seqResult[0];
     if (!seqRow) {
-      console.error('order_number_seq returned no rows', session.id);
       res.status(500).json({ error: 'Order number allocation failed' });
       return;
     }
@@ -171,32 +204,20 @@ router.post(
 
     try {
       const order = await prisma.$transaction(async (tx) => {
-        // ---------- Inventory decrement ----------
         for (const line of payload.lineSnapshots) {
           const result = await tx.productVariant.updateMany({
-            where: {
-              id: line.variantId,
-              active: true,
-              inventory: { gte: line.quantity },
-            },
+            where: { id: line.variantId, active: true, inventory: { gte: line.quantity } },
             data: { inventory: { decrement: line.quantity } },
           });
-          if (result.count === 0) {
-            throw new SoldOutError(line.variantId, line.quantity);
-          }
+          if (result.count === 0) throw new SoldOutError(line.variantId, line.quantity);
         }
 
-        // ---------- Fetch product images for the snapshot ----------
-        // We need one image per productId in the order. Rather than N
-        // queries, fetch all products at once and build a map.
         const productIds = [...new Set(payload.lineSnapshots.map((l) => l.productId))];
         const products = await tx.product.findMany({
           where: { id: { in: productIds } },
           select: { id: true, images: true },
         });
-        const imageByProductId = new Map<string, string | null>(
-          products.map((p) => [p.id, p.images[0] ?? null]),
-        );
+        const imageByProductId = new Map(products.map((p) => [p.id, p.images[0] ?? null]));
 
         return tx.order.create({
           data: {
@@ -210,10 +231,7 @@ router.post(
             totalCents: payload.totalCents,
             status: OrderStatus.PAID,
             stripeSessionId: session.id,
-            stripePaymentId:
-              typeof session.payment_intent === 'string'
-                ? session.payment_intent
-                : null,
+            stripePaymentId: typeof session.payment_intent === 'string' ? session.payment_intent : null,
             notes: payload.notes,
             items: {
               create: payload.lineSnapshots.map((line) => ({
@@ -221,8 +239,6 @@ router.post(
                 priceAtPurchase: line.unitPriceCents,
                 variantId: line.variantId,
                 productId: line.productId,
-                // Phase Polish: snapshot preserves product info even if
-                // the product/variant are hard-deleted later.
                 productSnapshot: {
                   name: line.productName,
                   image: imageByProductId.get(line.productId) ?? null,
@@ -245,26 +261,17 @@ router.post(
         });
       });
 
-      console.log(`Order ${order.orderNumber} created (${order.id})`);
-
-      await prisma.pendingCheckout.delete({ where: { id: pendingId } }).catch((err) => {
-        console.error('Failed to delete pendingCheckout after order create:', err);
-      });
-
+      await prisma.pendingCheckout.delete({ where: { id: pendingId } }).catch(() => {});
       void sendConfirmation(order);
-
       res.json({ received: true, orderId: order.id });
     } catch (err) {
       if (err instanceof SoldOutError) {
-        console.error(
-          `Oversell blocked for session ${session.id}: variant ${err.variantId} needed ${err.quantity}`,
-        );
         await alertOrderFailure({
           kind: 'SOLD_OUT',
           sessionId: session.id,
           email: payload.email,
           orderNumber,
-          detail: `Variant ${err.variantId} could not fulfill qty ${err.quantity}. Customer paid — refund required.`,
+          detail: `Variant ${err.variantId} could not fulfill qty ${err.quantity}.`,
         });
         res.json({ received: true, oversold: true });
         return;
@@ -276,15 +283,11 @@ router.post(
           select: { id: true, orderNumber: true },
         });
         if (dupe) {
-          console.log(
-            `Duplicate webhook for session ${session.id} — order ${dupe.orderNumber} already exists`,
-          );
           res.json({ received: true, duplicate: true, orderId: dupe.id });
           return;
         }
       }
 
-      console.error('Order creation failed:', err);
       await alertOrderFailure({
         kind: 'UNKNOWN',
         sessionId: session.id,
@@ -304,19 +307,32 @@ class SoldOutError extends Error {
 }
 
 function isPrismaUniqueViolation(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    'code' in err &&
-    (err as { code: string }).code === 'P2002'
-  );
+  return typeof err === 'object' && err !== null && 'code' in err && (err as { code: string }).code === 'P2002';
+}
+
+function mapStripeStatus(status: Stripe.Subscription.Status): 'ACTIVE' | 'PAST_DUE' | 'CANCELLED' | 'INCOMPLETE' {
+  switch (status) {
+    case 'active':
+    case 'trialing':
+      return 'ACTIVE';
+    case 'past_due':
+      return 'PAST_DUE';
+    case 'canceled':
+    case 'unpaid':
+      return 'CANCELLED';
+    default:
+      return 'INCOMPLETE';
+  }
+}
+
+function getCurrentPeriodEnd(sub: Stripe.Subscription): number {
+  const itemEnd = sub.items?.data?.[0]?.current_period_end;
+  const topLevel = (sub as unknown as { current_period_end?: number }).current_period_end;
+  return itemEnd ?? topLevel ?? 0;
 }
 
 async function sendConfirmation(order: OrderWithJoinedItems): Promise<void> {
   const { items: _items, ...orderRest } = order;
-
-  // For digital products, fetch each product's digitalFiles and attach them
-  // directly to the email — no signed URLs, no download links.
   const attachments: Array<{ path: string; filename: string }> = [];
 
   const digitalProductIds = [
@@ -339,12 +355,8 @@ async function sendConfirmation(order: OrderWithJoinedItems): Promise<void> {
       if (item.product?.category === 'DIGITAL' && item.productId) {
         const files = byId.get(item.productId) ?? [];
         for (const fileUrl of files) {
-          // Extract a readable filename from the URL (last path segment)
           const filename = fileUrl.split('/').pop() ?? 'download';
-          attachments.push({
-            path: fileUrl,
-            filename,
-          });
+          attachments.push({ path: fileUrl, filename });
         }
       }
     }
@@ -364,7 +376,6 @@ async function sendConfirmation(order: OrderWithJoinedItems): Promise<void> {
         priceAtPurchase: item.priceAtPurchase,
         productName: snapshot.name,
         variantLabel: snapshot.variantLabel ?? 'One size',
-        // No digitalDownloads links anymore — files are attached
         digitalDownloads: undefined,
       };
     }),

@@ -1,9 +1,7 @@
 import 'dotenv/config'
 import { PrismaPg } from '@prisma/adapter-pg'
-import pkg from '@prisma/client'
 import * as bcrypt from 'bcryptjs'
-
-const { PrismaClient } = pkg
+import { PrismaClient } from '../src/generated/prisma/client.js'
 
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL! })
 const prisma = new PrismaClient({ adapter })
@@ -28,6 +26,21 @@ async function main() {
       role: 'ADMIN',
     },
   })
+
+  const tiers = [
+  { name: 'Free',     months: 1, priceCents: 0,    sortOrder: 0 },
+  { name: 'Monthly',  months: 1, priceCents: 999,  sortOrder: 1 },
+  { name: '3 Months', months: 3, priceCents: 2699, sortOrder: 2 },
+  { name: '6 Months', months: 6, priceCents: 4999, sortOrder: 3 },
+];
+
+for (const t of tiers) {
+  await prisma.subscriptionTier.upsert({
+    where: { name: t.name },
+    update: { months: t.months, priceCents: t.priceCents, sortOrder: t.sortOrder, active: true },
+    create: t,
+  });
+}
 
   console.log(`✅ Admin user ready:`)
   console.log(`   Email: ${admin.email}`)

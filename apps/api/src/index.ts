@@ -14,6 +14,8 @@ import checkoutRouter from './routes/checkout.js'
 import ordersRouter from './routes/orders.js'
 import collectionsRouter from './routes/collections.js'
 import hueBarsRouter from './routes/hue-bars.js';
+import { fanAuthRouter } from './routes/fan-auth.js';
+import { subscriptionsRouter } from './routes/subscriptions.js';
 
 
 const app = express()
@@ -75,7 +77,9 @@ app.use('/api/contact', contactRouter)
 app.use('/api/products', productsRouter)
 app.use('/api/checkout', checkoutRouter)
 app.use('/api/orders', ordersRouter)
-app.use('/api/hue-bars', hueBarsRouter);
+app.use('/api/hue-bars', hueBarsRouter)
+app.use('/api/fan-auth', fanAuthRouter)
+app.use('/api/subscriptions', subscriptionsRouter);
 
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

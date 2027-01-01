@@ -279,6 +279,9 @@ model Order {
 
   notes           String?
 
+  fanId           String?
+  fan             Fan?          @relation(fields: [fanId], references: [id], onDelete: SetNull)
+
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -287,6 +290,7 @@ model Order {
   @@index([email])
   @@index([status])
   @@index([createdAt])
+  @@index([fanId])
   @@map("orders")
 }
 
@@ -370,4 +374,243 @@ model ContactMessage {
   @@index([readAt])
   @@index([createdAt])
   @@map("contact_messages")
+}
+
+// ============================================
+// MODEL SYSTEM/FEATURES
+// ============================================
+
+// ── Fan accounts ──────────────────────────────────────────
+model Fan {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  passwordHash  String?
+  name          String?
+  emailVerified Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  magicTokens   MagicToken[]
+  subscriptions Subscription[]
+  orders        Order[]
+  posts         PostLike[]
+  comments      PostComment[]
+  conversations Conversation[]
+  messages      Message[]
+  bookings      Booking[]
+  ageChecks     AgeVerification[]
+
+  @@map("fans")
+}
+
+model MagicToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  fanId     String
+  fan       Fan      @relation(fields: [fanId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([fanId])
+  @@map("magic_tokens")
+}
+
+model Subscription {
+  id                   String   @id @default(cuid())
+  fanId                String
+  fan                  Fan      @relation(fields: [fanId], references: [id], onDelete: Cascade)
+  tierId               String?
+  tier                 SubscriptionTier? @relation(fields: [tierId], references: [id], onDelete: SetNull)
+  months               Int      @default(1)
+  stripeSubscriptionId String   @unique
+  stripeCustomerId     String
+  status               SubscriptionStatus @default(ACTIVE)
+  priceCents           Int
+  currentPeriodEnd     DateTime
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@index([fanId])
+  @@index([status])
+  @@map("subscriptions")
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  INCOMPLETE
+}
+
+model SubscriptionTier {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  months      Int
+  priceCents  Int
+  active      Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  subscriptions Subscription[]
+
+  @@map("subscription_tiers")
+}
+
+model Post {
+  id           String   @id @default(cuid())
+  body         String?
+  mediaUrls    String[] @default([])
+  mediaType    MediaType @default(IMAGE)
+  isPaywalled  Boolean  @default(false)
+  priceCents   Int?
+  previewUrl   String?
+  publishedAt  DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  likes        PostLike[]
+  comments     PostComment[]
+
+  @@index([publishedAt])
+  @@index([isPaywalled])
+  @@map("posts")
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  AUDIO
+  TEXT
+}
+
+model PostLike {
+  id        String   @id @default(cuid())
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  fanId     String
+  fan       Fan      @relation(fields: [fanId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([postId, fanId])
+  @@index([postId])
+  @@map("post_likes")
+}
+
+model PostComment {
+  id        String   @id @default(cuid())
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  fanId     String
+  fan       Fan      @relation(fields: [fanId], references: [id], onDelete: Cascade)
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([postId])
+  @@map("post_comments")
+}
+
+model Conversation {
+  id            String   @id @default(cuid())
+  fanId         String
+  fan           Fan      @relation(fields: [fanId], references: [id], onDelete: Cascade)
+  lastMessageAt DateTime @default(now())
+  createdAt     DateTime @default(now())
+
+  messages      Message[]
+
+  @@unique([fanId])
+  @@map("conversations")
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderType     SenderType
+  senderFanId    String?
+  senderFan      Fan?     @relation(fields: [senderFanId], references: [id], onDelete: SetNull)
+  body           String
+  attachments    String[] @default([])
+  readAt         DateTime?
+  createdAt      DateTime @default(now())
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+enum SenderType {
+  FAN
+  CREATOR
+}
+
+model BookingSlot {
+  id          String   @id @default(cuid())
+  startAt     DateTime
+  endAt       DateTime
+  priceCents  Int
+  status      SlotStatus @default(OPEN)
+  createdAt   DateTime @default(now())
+
+  booking     Booking?
+
+  @@index([startAt])
+  @@index([status])
+  @@map("booking_slots")
+}
+
+enum SlotStatus {
+  OPEN
+  BOOKED
+  CANCELLED
+}
+
+model Booking {
+  id                    String   @id @default(cuid())
+  slotId                String   @unique
+  slot                  BookingSlot @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  fanId                 String
+  fan                   Fan      @relation(fields: [fanId], references: [id], onDelete: Cascade)
+  status                BookingStatus @default(PENDING)
+  stripePaymentIntentId String?
+  meetingUrl            String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([fanId])
+  @@map("bookings")
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+}
+
+model AgeVerification {
+  id        String   @id @default(cuid())
+  fanId     String?
+  fan       Fan?     @relation(fields: [fanId], references: [id], onDelete: SetNull)
+  ipHash    String?
+  method    String   @default("self_confirm")
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("age_verifications")
+}
+
+model AuditEvent {
+  id         String   @id @default(cuid())
+  actorType  String
+  actorId    String?
+  action     String
+  targetType String?
+  targetId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_events")
 }
