@@ -459,16 +459,17 @@ model SubscriptionTier {
 }
 
 model Post {
-  id           String   @id @default(cuid())
-  body         String?
-  mediaUrls    String[] @default([])
-  mediaType    MediaType @default(IMAGE)
-  isPaywalled  Boolean  @default(false)
-  priceCents   Int?
-  previewUrl   String?
-  publishedAt  DateTime @default(now())
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                String    @id @default(cuid())
+  body              String?
+  mediaUrls         String[]  @default([])
+  mediaType         MediaType @default(IMAGE)
+  isPaywalled       Boolean   @default(false)
+  minTierPriceCents Int?      // D2.3: null = free, 0 = free tier+, N = paid tier >= N
+  priceCents        Int?      // reserved for D2.4 pay-per-post
+  previewUrl        String?
+  publishedAt       DateTime  @default(now())
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   likes        PostLike[]
   comments     PostComment[]
