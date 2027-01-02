@@ -6,7 +6,8 @@ import { AdminShell } from '@/components/layout/AdminShell';
 import { ScrollToTop } from '@/components/layout/ScrollToTop';
 import { Analytics } from '@/components/Analytics';
 
-const Home            = lazy(() => import('@/pages/Home'));
+const Home = lazy(() => import('@/pages/Home'));
+const Feed = lazy(() => import('@/pages/Feed'));
 const Music           = lazy(() => import('@/pages/Music'));
 const MusicDetail     = lazy(() => import('@/pages/MusicDetail'));
 const Art             = lazy(() => import('@/pages/Art'));
@@ -41,7 +42,8 @@ function App() {
       <Routes>
         {/* Public site — wrapped in Shell (Navbar + Footer) */}
         <Route element={<Shell />}>
-          <Route path="/" element={<Home />} />
+          <Route path="/" element={<Feed />} />
+          <Route path="/gallery" element={<Home />} />
           <Route path="/music" element={<Music />} />
           <Route path="/music/:slug" element={<MusicDetail />} />
           <Route path="/art" element={<Art />} />

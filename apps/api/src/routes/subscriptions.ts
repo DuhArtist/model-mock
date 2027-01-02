@@ -41,6 +41,7 @@ subscriptionsRouter.post(
       const session = await stripe.checkout.sessions.create({
         mode: 'subscription',
         customer_email: fan.email,
+        customer_creation: 'always',
         line_items: [
           {
             price_data: {

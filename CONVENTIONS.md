@@ -213,8 +213,16 @@ These are **historical artifacts** — don't re-run against prod unless you inte
 - **Stripe webhook hitting the wrong API** — the Dashboard endpoint URL is what matters. If the local API terminal shows no webhook activity after an order, Stripe is hitting a different endpoint (e.g. Railway). Check Stripe Dashboard → Developers → Webhooks.
 - **`format=auto` rejected by Cloudinary's `/image/download` API** — `private_download_url(publicId, 'auto')` fails with "Invalid extension in transformation: auto". For digital product delivery, **attach the files to the email** instead (Resend `attachments`) — no download URLs at all.
 
-<!-- CHANGED: secrets lesson rewritten without the value -->
 - **Never paste secrets into chat or docs.** The Postgres password and an earlier `.env` were both leaked into an AI chat transcript this way. The leaked password was rotated via Railway's **Regenerate** button on the Postgres service (not by editing `POSTGRES_PASSWORD` — that desyncs the variable from the DB). Rule going forward: when running `psql`, export the variable first and reference `"$DATABASE_PUBLIC_URL"` so the value never appears in the transcript. Scrub `CONVENTIONS.md` for secret-shaped strings before pasting it anywhere.
+
+- **Stripe Checkout requires an account/business name.** `StripeInvalidRequestError: In order to use Checkout, you must set an account or business name at https://dashboard.stripe.com/account.` Surfaces as 500 from `/api/subscriptions/create-checkout` (error middleware wraps it). Fix: set Account name in Stripe Dashboard → Settings → Account. (Hit on the Mock fork, 2027-01-02.)
+- **Stripe webhook endpoint URL must be the full path** — `https://<api-host>/api/webhooks/stripe`, not the bare host. Bare host → POST to `/` → 405, `pending_webhooks` stays 1, no DB row. Symptom: checkout succeeds, `/account` still shows the old tier.
+- **Stripe webhook `400 Invalid signature`** — `STRIPE_WEBHOOK_SECRET` doesn't match the signing secret of the endpoint that sent the event (rotated on recreate, or copied from a sibling endpoint). Fix: reveal the secret on the correct endpoint → Railway variable → **Deploy**.
+- **Stripe Customers list empty** — Checkout Sessions created with `customer_email` and no `customer_creation: 'always'` produce a **guest customer** (`cus_...` exists, stored on the subscription, not listed in Dashboard → Customers). Add `customer_creation: 'always'` to `create-checkout` to get a manageable Customer. (Hit on the Mock fork.)
+
+- **`CORS_ORIGINS` trailing slash** — Railway's dashboard re-adds a trailing `/` to URL-shaped variable values. `cors({ origin: allowedOrigins })` does exact string matching, so `https://app.example.com/` ≠ browser `Origin: https://app.example.com` → no `Access-Control-Allow-Origin` header → browser blocks. Fix: normalize in `index.ts` — `.map((s) => s.trim().replace(/\/$/, ''))`. Don't rely on editing the Railway value.
+
+- **`VITE_*` env vars on Vercel must be type Config, not Secret.** Vercel rejects Secret for public framework prefixes (`VITE_`, `NEXT_PUBLIC_`): "Remove the public framework prefix to keep this value private." Value must include the scheme (`https://...`) — a bare host resolves as a relative URL in the browser and POSTs to the frontend origin (405). Env changes require a **redeploy with build cache OFF** (Vite inlines `VITE_*` at build time).
 
 <!-- CHANGED: Lighthouse numbers corrected to current -->
 ## Performance / accessibility (current)

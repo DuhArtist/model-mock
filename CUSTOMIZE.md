@@ -65,6 +65,7 @@ of these are on:
 | Newsletter | `NewsletterSubscriber` model | Not yet wired to a public form — see below |
 | Analytics | `components/Analytics.tsx` + Umami | Per-client Umami website ID |
 | Content protection | `ContentProtectionGate` + `useContentProtection` | Right-click/drag prevention, blur on tab switch |
+| Subscriptions / paywall tiers | `SubscriptionTier` rows + `/subscribe` + `/api/subscriptions` | Stripe test/live keys + webhook endpoint at `/api/webhooks/stripe`; Stripe account name required; `customer_creation: 'always'` recommended |
 
 ## Per-creator feature map (adult-creator segment)
 

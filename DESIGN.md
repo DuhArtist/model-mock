@@ -273,6 +273,7 @@ Same pattern in `ArtworkFormModal` for `connectedProducts` (via `useArtworkBySlu
 - Hostinger DNS: apex A record → Vercel per-project IP; `www` CNAME → `90797b091e5981e8.vercel-dns-017.com`.
 - **No AAAA record** for apex.
 - **Vercel Pro required** for commercial use (live shop + Stripe).
+- `VITE_API_URL` must be type **Config** (not Secret) and include `https://`. Redeploy with cache OFF after changing it — Vite inlines at build time.
 
 ### Railway (API)
 - Root Directory: monorepo root.
@@ -287,6 +288,9 @@ Same pattern in `ArtworkFormModal` for `connectedProducts` (via `useArtworkBySlu
 - Event: `checkout.session.completed`.
 - `STRIPE_WEBHOOK_SECRET` set in Railway Variables.
 - Local dev: `stripe listen --events checkout.session.completed --forward-to localhost:3000/api/webhooks/stripe` + local `whsec_` in `.env`.
+- Webhook endpoint URL is the full path: `https://<api-host>/api/webhooks/stripe`.
+- Stripe account must have an Account/Business name set (Settings → Account) or Checkout returns `StripeInvalidRequestError`.
+- Subscription Checkout should set `customer_creation: 'always'` to get a manageable Customer (otherwise a guest customer is created and won't appear in Dashboard → Customers).
 
 ### Resend
 - `RESEND_FROM_EMAIL=info@duhartist.com` in Railway.

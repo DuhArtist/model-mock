@@ -42,6 +42,8 @@ conventions, see `CONVENTIONS.md`. For design decisions, see `DESIGN.md`.
    - URL: `https://<your-api-domain>/api/webhooks/stripe`
    - Event: `checkout.session.completed`
    - Copy the signing secret (`whsec_...`).
+4. Settings → Account → set **Account name** (required — Checkout rejects sessions without it: `you must set an account or business name`).
+5. (Recommended) In the subscription `create-checkout` call, include `customer_creation: 'always'` so paid subscribers become manageable Stripe Customers.
 
 ## 3. Configure environment variables
 
@@ -140,3 +142,7 @@ first-timers:
 - **Stripe `amount_too_small`** — total must be ≥ $0.50 USD.
 - **Railway variable changes are staged** — click Deploy to apply.
 - **`prisma.config.ts` must use `process.env.DATABASE_URL ?? ''`** (not `env()`), or `prisma generate` fails without a DB URL in Vercel/CI.
+- **Stripe webhook URL is the full path** (`/api/webhooks/stripe`), not the bare host — bare host returns 405 and no row is created.
+- **`CORS_ORIGINS` has no trailing slash** — normalize on the code side; Railway re-adds the `/` on save.
+- **Vercel `VITE_*` vars are Config type**, include `https://`, and need a cache-off redeploy.
+- **Stripe account name must be set** before Checkout works.
