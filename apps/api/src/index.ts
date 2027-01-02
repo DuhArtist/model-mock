@@ -16,13 +16,14 @@ import collectionsRouter from './routes/collections.js'
 import hueBarsRouter from './routes/hue-bars.js';
 import { fanAuthRouter } from './routes/fan-auth.js';
 import { subscriptionsRouter } from './routes/subscriptions.js';
+import postsRouter from './routes/posts.js';
 
 
 const app = express()
 const PORT = Number(process.env.PORT ?? 3000)
 const allowedOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:5173')
   .split(',')
-  .map((s) => s.trim())
+  .map((s) => s.trim().replace(/\/$/, ''))  // Key: strip trailing slash
   .filter(Boolean)
 
 app.use(cors({ origin: allowedOrigins }))
@@ -79,7 +80,8 @@ app.use('/api/checkout', checkoutRouter)
 app.use('/api/orders', ordersRouter)
 app.use('/api/hue-bars', hueBarsRouter)
 app.use('/api/fan-auth', fanAuthRouter)
-app.use('/api/subscriptions', subscriptionsRouter);
+app.use('/api/subscriptions', subscriptionsRouter)
+app.use('/api/posts', postsRouter);
 
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
