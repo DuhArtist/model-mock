@@ -53,6 +53,18 @@ export function useCreatePost() {
   });
 }
 
+export function useAdminPost(id: string | undefined) {
+  return useQuery({
+    queryKey: ['posts', 'admin', id] as const,
+    queryFn: async () => {
+      if (!id) throw new Error('No post id');
+      const res = await api.get(`/posts/${id}`);
+      return postResponseSchema.parse(res.data).post;
+    },
+    enabled: !!id,
+  });
+}
+
 export function useUpdatePost(id: string) {
   const qc = useQueryClient();
   return useMutation({

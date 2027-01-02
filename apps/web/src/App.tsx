@@ -28,6 +28,7 @@ const AdminOrders      = lazy(() => import('@/pages/admin/AdminOrders'));
 const AdminOrderDetail = lazy(() => import('@/pages/admin/AdminOrderDetail'));
 const AdminProducts    = lazy(() => import('@/pages/admin/AdminProducts'));
 const AdminMessages = lazy(() => import('@/pages/admin/AdminMessages').then(m => ({ default: m.AdminMessages })));
+const AdminPosts = lazy(() => import('@/pages/admin/AdminPosts').then(m => ({ default: m.AdminPosts })));
 const Subscribe = lazy(() => import('@/pages/Subscribe'));
 const FanLogin = lazy(() => import('@/pages/auth/Login'));
 const FanMagic = lazy(() => import('@/pages/auth/Magic'));
@@ -83,6 +84,7 @@ function App() {
           <Route path="orders" element={<AdminOrders />} />
           <Route path="orders/:id" element={<AdminOrderDetail />} />
           <Route path="products" element={<AdminProducts />} />
+          <Route path="posts" element={<AdminPosts />} />
         </Route>
       </Routes>
     </Suspense>

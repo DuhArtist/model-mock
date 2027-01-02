@@ -304,4 +304,7 @@ For any new code, respond with:
 3. The code (complete, copy-pasteable)
 4. What to verify
 
+- **One complete solution per response.** Do not post a first draft and then amend it later in the same message ("actually, use this instead"). Analyze fully, state the options if there are multiple, wait for a choice, then give the complete code. Half-applied edits cause mismatches (e.g. state renamed in one place but referenced by the old name elsewhere) that waste a round.
+- **If multiple solutions exist**, list them first with a recommendation, get the pick, then code.
+
 No history lessons. No tangents. Focus on the current block.

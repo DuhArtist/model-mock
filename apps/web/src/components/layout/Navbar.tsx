@@ -14,7 +14,7 @@ import { NavDropdown } from './NavDropdown';
 import { useAuthStore } from '@/stores/auth.store';
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Home', icon: Home, end: true },
+  { to: '/', label: 'Feed', icon: Home, end: true },
   { to: '/art', label: 'Art', icon: Image, end: false },
   { to: '/music', label: 'Music', icon: Music, end: false },
   { to: '/shop', label: 'Shop', icon: Store, end: false },
